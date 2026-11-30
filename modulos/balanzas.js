@@ -141,10 +141,15 @@ async function viewBalance(id) {
     </div>
     ${st.retired ? '' : `<p><a class="btn block" href="#balanzas--${esc(b.uuid)}--interna">Registrar calibración interna</a></p>
     <p><a class="btn block secondary" href="#balanzas--${esc(b.uuid)}--externa">Registrar calibración externa (empresa)</a></p>`}
-    <section><h2>Registro de calibraciones</h2>
-      ${list.length ? `<ul class="list">${list.map((c) => `<li><a class="row" href="#balanzas--cal--${esc(c.uuid)}"><div class="row-main"><strong>${fmtDay(c.date)} ${esc(c.time || '')} · ${esc(BAL_KINDS[c.kind])}</strong><span class="sub">${c.kind === 'externa' ? `<span>${esc(c.company || '')}</span>${c.certificate ? `<span>Certificado ${esc(c.certificate)}</span>` : ''}` : `<span>${esc(c.by || '')}</span>`}${c.message ? `<span class="bad">${esc(c.message)}</span>` : ''}</span></div>${resultPill(c)}</a></li>`).join('')}</ul>`
-        : '<p class="hint">Todavía no hay calibraciones registradas.</p>'}
-      <p class="more"><a href="#registrobal">Registro en PDF</a></p>
+    <section><h2>Registro</h2>
+      ${historyBox({
+        title: 'Calibraciones',
+        summary: list.length ? `${list.length} ${list.length === 1 ? 'calibración' : 'calibraciones'} · la última el ${fmtDay(list[0].date)}` : 'Todavía no hay ninguna',
+        attrs: 'data-history="calibraciones"',
+        body: list.length ? `<ul class="list">${list.map((c) => `<li><a class="row" href="#balanzas--cal--${esc(c.uuid)}"><div class="row-main"><strong>${fmtDay(c.date)} ${esc(c.time || '')} · ${esc(BAL_KINDS[c.kind])}</strong><span class="sub">${c.kind === 'externa' ? `<span>${esc(c.company || '')}</span>${c.certificate ? `<span>Certificado ${esc(c.certificate)}</span>` : ''}` : `<span>${esc(c.by || '')}</span>`}${c.message ? `<span class="bad">${esc(c.message)}</span>` : ''}</span></div>${resultPill(c)}</a></li>`).join('')}</ul>`
+          : '<p class="hint">Todavía no hay calibraciones registradas.</p>',
+      })}
+      <p><a class="btn block secondary" href="#registrobal">${ICON.doc}Registro de calibraciones en PDF</a></p>
     </section>
     ${await docsSection('balance', b.uuid, ['certificado', 'manual', 'otro'], 'Certificados de calibración y manual')}
     <p><a class="btn block secondary" href="#balanzas--${esc(b.uuid)}--editar">Editar la ficha</a></p>`;

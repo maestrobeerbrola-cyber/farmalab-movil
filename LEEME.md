@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.40 (prototipo)
+# FARMA·LAB móvil v0.3.41 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,11 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.41
+- **Controles más limpios.** En Temperaturas, las lecturas del mes quedan recogidas en una línea («Lecturas de noviembre de 2026 · 42 lecturas · 1 fuera de rango») que se despliega al pulsarla, y debajo está el botón del registro mensual en PDF. Lo mismo en la ficha de cada balanza con sus calibraciones.
+- **Residuos**, nueva pestaña de Controles: cada visita de la empresa de recogida y tratamiento con su fecha, si se han llevado el contenedor o no, la empresa (se propone la de la última vez), el nº del documento, observaciones y el documento que entregan (PDF o foto; se puede añadir después y con varias hojas). Muestra la última visita, la próxima aproximada (suelen venir cada 6 meses) y avisa si a la última le falta el documento. Las visitas se corrigen y se eliminan a la papelera. Viajan en las copias (formato 8) y en la sincronización (formato 6): actualiza los dos equipos.
+- Corregido: los certificados y manuales de las balanzas no se guardaban al adjuntarlos.
 
 ## Novedades de la v0.3.40
 - Almacén → Índice: fuera el texto de debajo de las pestañas, que la barra de búsqueda tapaba.

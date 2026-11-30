@@ -96,7 +96,7 @@ async function docsSection(ownerType, ownerUuid, kinds, title = 'Documentos', { 
       <button class="btn secondary block" type="submit">${esc(submit)}</button>
     </form></section>`;
 }
-const DOC_ACTION = { pnt: 'alta_documento_pnt', material: 'alta_documento', packaging: 'alta_documento', biblio: 'alta_documento', production: 'alta_receta' };
+const DOC_ACTION = { pnt: 'alta_documento_pnt', material: 'alta_documento', packaging: 'alta_documento', biblio: 'alta_documento', balance: 'alta_documento', waste_visit: 'alta_documento', production: 'alta_receta' };
 Object.assign(FORMS, {
   async docUpload(form) {
     const { ownerType, ownerId } = form.dataset;
@@ -110,7 +110,7 @@ Object.assign(FORMS, {
     // de la receta no se anota el nombre del archivo: puede llevar el nombre del paciente
     const detail = kind === 'receta'
       ? `${owner.lot || owner.record_code}: receta (${DOC_TYPES[doc.ext].label}, ${fmtSize(doc.size)})`
-      : `${owner.name || owner.title || owner.code}: ${DOC_KINDS[doc.kind]} ${doc.name}`;
+      : `${ownerType === 'waste_visit' ? recordName('waste_visit', owner) : owner.name || owner.title || owner.code}: ${DOC_KINDS[doc.kind]} ${doc.name}`;
     await saveMany([[FILE_STORE, doc]], DOC_ACTION[ownerType], detail);
     toast(kind === 'receta' ? 'Receta guardada en este dispositivo.' : 'Documento guardado.');
     await route();
@@ -118,7 +118,7 @@ Object.assign(FORMS, {
 });
 
 // ------------------------------------------------------------------ visor de documentos
-const OWNER_ROUTE = { pnt: 'pnt', material: 'materias', packaging: 'envases', biblio: 'biblio', production: 'elaboraciones', balance: 'balanzas' };
+const OWNER_ROUTE = { pnt: 'pnt', material: 'materias', packaging: 'envases', biblio: 'biblio', production: 'elaboraciones', balance: 'balanzas', waste_visit: 'residuos' };
 async function ownerLabel(doc) {
   const store = doc.owner_type || 'pnt';
   const o = await getOne(store, doc.owner_uuid || doc.pnt_uuid);
@@ -126,6 +126,7 @@ async function ownerLabel(doc) {
   if (store === 'pnt') return `${o.code} ${o.title}`;
   if (store === 'biblio') return o.title;
   if (store === 'production') return `${o.lot || o.record_code} · ${o.formula_name}`;
+  if (store === 'waste_visit') return `Residuos · ${recordName(store, o)}`;
   return `${o.name}${o.lot ? `, lote ${o.lot}` : ''}`;
 }
 async function viewDocument(id) {

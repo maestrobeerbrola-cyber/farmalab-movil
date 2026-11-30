@@ -580,3 +580,18 @@ li.bad strong { color: var(--red); }
 .stepper .step:disabled { opacity: .35; cursor: default; }
 .stepper .step:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .total-line { margin: 0 0 10px; }
+
+/* Historial plegado (Controles): una línea de resumen que despliega la lista completa */
+details.history { margin: 0 0 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+details.history > summary { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 12px 16px; cursor: pointer; list-style: none; border-radius: 14px; }
+details.history > summary::-webkit-details-marker { display: none; }
+details.history > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+details.history .sum-main { flex: 1; display: grid; gap: 2px; min-width: 0; }
+details.history .sum-main strong { font-size: 16px; }
+details.history .sum-main .sub { color: var(--muted); font-size: 14px; }
+details.history .sum-act { flex: none; width: 10px; height: 10px; margin: 0 4px 4px; border-right: 2px solid var(--green-ink); border-bottom: 2px solid var(--green-ink); transform: rotate(45deg); transition: transform .15s ease; }
+details.history[open] .sum-act { margin-bottom: -4px; transform: rotate(-135deg); }
+details.history[open] > summary { border-bottom: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+details.history .history-body { padding: 12px; }
+details.history .history-body > .list:last-child, details.history .history-body > p:last-child { margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { details.history .sum-act { transition: none; } }

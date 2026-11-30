@@ -3,7 +3,7 @@
    y los registros en PDF: anexo II a) y b) (local), anexo III (nevera) y anexo IV (incidencias). */
 
 const TEMP_KINDS = { local: 'Local', nevera: 'Nevera' };
-const CONTROL_TABS = [['#temperaturas', 'Temperaturas'], ['#balanzas', 'Balanzas']];   // pestaña Controles
+const CONTROL_TABS = [['#temperaturas', 'Temperaturas'], ['#balanzas', 'Balanzas'], ['#residuos', 'Residuos']];   // pestaña Controles
 const FN_TEMP_TITLE = 'Control y registro de temperaturas';
 // Escala de las rejillas del modelo: 10–35 ºC para el local (rango 20–30) y 0–11 ºC para la nevera (rango 2–8).
 const TEMP_SCALE = { local: { below: 10, count: 26 }, nevera: { below: 2, count: 12 } };
@@ -69,7 +69,8 @@ ROUTES.temperaturas = (arg, extra) => {
   if (arg === 'incidencia') return viewTempIncident(extra, null);
   if (arg === 'nueva-incidencia') return viewTempIncident(null, extra);
   if (arg === 'puntos') return viewTempPoints();
-  return viewTemperatures(arg === 'mes' && isMonthKey(extra) ? extra : monthKeyOf(todayIso()));
+  // al cambiar de mes, la lista se abre (se ha pedido ver ese mes)
+  return viewTemperatures(arg === 'mes' && isMonthKey(extra) ? extra : monthKeyOf(todayIso()), arg === 'mes');
 };
 ROUTES.registrotemp = () => viewTempRegister();
 
@@ -97,7 +98,7 @@ function readingLine(r, { link = true, withPoint = false } = {}) {
   const body = `<div class="row-main"><strong>${withPoint ? `${esc(r.point_name)} · ` : ''}${fmtDay(r.date)} ${esc(r.time || '')}</strong><span class="sub"><span class="${out ? 'bad' : ''}">${esc(describeReading(r))}</span><span>${esc(r.by || '')}</span>${r.note ? `<span>${esc(r.note)}</span>` : ''}</span></div>${out ? `<span class="pill ${r.incident_uuid ? 'red' : 'amber'}">${r.incident_uuid ? 'Fuera de rango' : 'Sin incidencia'}</span>` : ''}`;
   return `<li>${link ? `<a class="row" href="#temperaturas--lectura--${esc(r.uuid)}">${body}</a>` : `<div class="row">${body}</div>`}</li>`;
 }
-async function viewTemperatures(key) {
+async function viewTemperatures(key, openList = false) {
   const s = await loadSettings();
   const all = (await getAll('temperature')).sort(byReading);
   const incidents = await getAll('temp_incident');
@@ -123,11 +124,16 @@ async function viewTemperatures(key) {
         <p class="msg warn">No dispenses los productos afectados hasta que el farmacéutico compruebe que la desviación no afecta a su calidad, seguridad y eficacia.</p>` : '<p class="hint">No hay incidencias abiertas.</p>'}
       <p class="more"><a href="#temperaturas--incidencias">Todas las incidencias (${incidents.length})</a> · <a href="#temperaturas--nueva-incidencia--manual">Registrar una incidencia</a></p>
     </section>
-    <section><h2>Lecturas de ${esc(monthLabel(key))}</h2>
-      <nav class="month-nav"><a class="btn secondary small" href="#temperaturas--mes--${shiftMonth(key, -1)}">‹ Anterior</a>${next <= monthKeyOf(today) ? `<a class="btn secondary small" href="#temperaturas--mes--${next}">Siguiente ›</a>` : ''}</nav>
-      ${month.length ? `<ul class="list">${month.map((r) => readingLine(r, { withPoint: true })).join('')}</ul>` : '<p class="hint">Sin lecturas este mes.</p>'}
+    <section><h2>Registro</h2>
+      ${historyBox({
+        title: `Lecturas de ${monthLabel(key)}`,
+        summary: month.length ? `${month.length} ${month.length === 1 ? 'lectura' : 'lecturas'}${month.some(outOfRange) ? ` · ${month.filter(outOfRange).length} fuera de rango` : ''}` : 'Sin lecturas',
+        open: openList, attrs: 'data-history="temperaturas"',
+        body: `<nav class="month-nav"><a class="btn secondary small" href="#temperaturas--mes--${shiftMonth(key, -1)}">‹ Anterior</a>${next <= monthKeyOf(today) ? `<a class="btn secondary small" href="#temperaturas--mes--${next}">Siguiente ›</a>` : ''}</nav>
+        ${month.length ? `<ul class="list">${month.map((r) => readingLine(r, { withPoint: true })).join('')}</ul>` : '<p class="hint">Sin lecturas este mes.</p>'}`,
+      })}
+      <p><a class="btn block secondary" href="#registrotemp">${ICON.doc}Registro mensual en PDF</a></p>
     </section>
-    <p><a class="btn block secondary" href="#registrotemp">${ICON.doc}Registro mensual en PDF</a></p>
     <p class="more"><a href="#temperaturas--puntos">Puntos de control y rangos</a></p>`;
 }
 

@@ -6,12 +6,12 @@
  * sincronizarlo más adelante con la versión de PC.
  */
 
-const APP_VERSION = '0.3.40';
+const APP_VERSION = '0.3.41';
 const PREVIEW = document.documentElement.dataset.preview === '1'; // copia de prueba publicada en Claude
 const DB_NAME = 'farmalab-movil';
 const EXPORT_FORMAT = 'farmalab-datos';
-const EXPORT_FORMAT_VERSION = 7;          // 3: acondicionamiento, bibliografía, documentos de cualquier ficha y ajustes · 4: temperaturas · 5: balanzas · 6: índice de materias primas · 7: farmacéuticos
-const DB_VERSION = 7;                     // 3: acondicionamiento, bibliografía, documentos genéricos, estados de elaboración · 4: temperaturas · 5: balanzas · 6: índice de materias primas · 7: farmacéuticos
+const EXPORT_FORMAT_VERSION = 8;          // 3: acondicionamiento, bibliografía, documentos de cualquier ficha y ajustes · 4: temperaturas · 5: balanzas · 6: índice de materias primas · 7: farmacéuticos · 8: residuos
+const DB_VERSION = 8;                     // 3: acondicionamiento, bibliografía, documentos genéricos, estados de elaboración · 4: temperaturas · 5: balanzas · 6: índice de materias primas · 7: farmacéuticos · 8: residuos
 const FILE_STORE = 'pnt_file';            // documentos adjuntos (PNT, materias primas, acondicionamiento, bibliografía)
 const MAX_DOC_BYTES = 25 * 1048576;
 const DOC_TYPES = {
@@ -24,14 +24,14 @@ const DOC_TYPES = {
 };
 // En todos los adjuntos: PDF, Word o foto (cámara del móvil o imagen guardada).
 const DOC_ACCEPT = '.pdf,.docx,.doc,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,image/jpeg,image/png,image/webp';
-const DOC_KINDS = { documento: 'Documento', boletin: 'Boletín de análisis', fds: 'Ficha de datos de seguridad', especificaciones: 'Especificaciones', certificado: 'Certificado de calibración', manual: 'Manual de instrucciones', otro: 'Otro', receta: 'Receta' };
+const DOC_KINDS = { documento: 'Documento', boletin: 'Boletín de análisis', fds: 'Ficha de datos de seguridad', especificaciones: 'Especificaciones', certificado: 'Certificado de calibración', manual: 'Manual de instrucciones', otro: 'Otro', receta: 'Receta', retirada: 'Documento de retirada de residuos' };
 const RECETA_ACCEPT = DOC_ACCEPT;
 /**
  * Las recetas llevan datos del paciente y del prescriptor: se guardan solo en este dispositivo
  * (local_only), no van en las copias ni en la sincronización, y su nombre de archivo no pasa al registro de actividad.
  */
 const isLocalOnly = (f) => Boolean(f && (f.local_only || f.kind === 'receta'));
-const STORES = ['material', 'packaging', 'formula', 'pnt', 'biblio', 'production', 'temperature', 'temp_incident', 'balance', 'balance_check', 'substance', 'pharmacist', 'audit'];
+const STORES = ['material', 'packaging', 'formula', 'pnt', 'biblio', 'production', 'temperature', 'temp_incident', 'balance', 'balance_check', 'substance', 'pharmacist', 'waste_visit', 'audit'];
 const LOCK_HIDDEN_MS = 5 * 60 * 1000;   // bloqueo tras 5 min con la app en segundo plano
 const LOCK_IDLE_MS = 15 * 60 * 1000;    // o tras 15 min sin tocar la pantalla
 const PBKDF2_ITERATIONS = 200000;
@@ -122,6 +122,7 @@ const SECTIONS = {
   registrotemp: { title: 'Registro de temperaturas', tab: 4 },
   balanzas: { title: 'Balanzas', tab: 4 },
   registrobal: { title: 'Registro de balanzas', tab: 4 },
+  residuos: { title: 'Residuos', tab: 4 },
   fichaenv: { title: 'Registro de envase', tab: 1 },
   etiquetaestado: { title: 'Etiquetas de estado', tab: 1 },
   pnt: { title: 'PNT', tab: 5 },
@@ -353,11 +354,11 @@ const getAll = (s) => tx(s, 'readonly', (t) => t.objectStore(s).getAll());
  * Al ser un cambio más del registro, viaja en las copias y se aplica en el otro equipo al importarlas.
  */
 const getLive = async (s) => (await getAll(s)).filter((r) => !r.deleted_at);
-const DELETABLE = { formula: 'Fórmula', pnt: 'PNT', production: 'Elaboración', substance: 'Materia prima del índice' };
-const DELETED_WHAT = { formula: 'fórmula', pnt: 'PNT', production: 'elaboración', substance: 'materia prima del índice' };
-const DELETED_ROUTE = { formula: 'formulas', pnt: 'pnt', production: 'elaboraciones', substance: 'indicemp' };
+const DELETABLE = { formula: 'Fórmula', pnt: 'PNT', production: 'Elaboración', substance: 'Materia prima del índice', waste_visit: 'Visita de residuos' };
+const DELETED_WHAT = { formula: 'fórmula', pnt: 'PNT', production: 'elaboración', substance: 'materia prima del índice', waste_visit: 'visita de residuos' };
+const DELETED_ROUTE = { formula: 'formulas', pnt: 'pnt', production: 'elaboraciones', substance: 'indicemp', waste_visit: 'residuos' };
 const delG = (store) => (store === 'pnt' ? 'o' : 'a');   // eliminado / eliminada
-const recordName = (store, r) => (store === 'pnt' ? `${r.code} ${r.title}` : store === 'production' ? `${r.record_code} ${r.formula_name}` : store === 'substance' ? `${r.number} ${r.name}` : `${r.name}${r.version ? ` (versión ${r.version})` : ''}`);
+const recordName = (store, r) => (store === 'pnt' ? `${r.code} ${r.title}` : store === 'production' ? `${r.record_code} ${r.formula_name}` : store === 'substance' ? `${r.number} ${r.name}` : store === 'waste_visit' ? `Visita del ${fmtDay(r.date)}${r.company ? ` (${r.company})` : ''}` : `${r.name}${r.version ? ` (versión ${r.version})` : ''}`);
 const getOne = (s, id) => tx(s, 'readonly', (t) => t.objectStore(s).get(id));
 const metaGet = (k) => tx('meta', 'readonly', (t) => t.objectStore('meta').get(k));
 const metaSet = (k, v) => tx('meta', 'readwrite', (t) => t.objectStore('meta').put(v, k));
@@ -505,6 +506,11 @@ const TAB_BADGES = { '#temperaturas': 'tempBadge' };
 // ------------------------------------------------------------------ piezas de interfaz
 const pill = (kind, status) => `<span class="pill ${TONE[status] || ''}">${esc((STATUS[kind] || {})[status] || status)}</span>`;
 const segmented = (items, current) => `<nav class="seg" aria-label="Apartados">${items.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav>`;
+/** Historial plegado: una línea con el título y el resumen que, al pulsarla, despliega la lista completa. */
+const historyBox = ({ title, summary = '', body, open = false, attrs = '' }) => `<details class="history"${open ? ' open' : ''} ${attrs}>
+    <summary><span class="sum-main"><strong>${esc(title)}</strong>${summary ? `<span class="sub">${esc(summary)}</span>` : ''}</span><span class="sum-act" aria-hidden="true"></span></summary>
+    <div class="history-body">${body}</div>
+  </details>`;
 const checkbox = (name, label, checked, attrs = '') => `<label class="check"><input type="checkbox" name="${name}"${checked ? ' checked' : ''} ${attrs}><span>${label}</span></label>`;
 const dateInput = (name, value, attrs = '') => `<input type="date" name="${name}" value="${isDay(value) ? value : ''}" ${attrs}>`;
 const STATUS_ACTIONS = { material: 'cambio_estado_materia_prima', packaging: 'cambio_estado_acondicionamiento', formula: 'cambio_estado_formula', pnt: 'cambio_estado_pnt' };
@@ -866,10 +872,10 @@ async function viewTrash() {
   rows.sort((a, b) => String(b.r.deleted_at).localeCompare(String(a.r.deleted_at)));
   const href = ({ st, r }) => `#${DELETED_ROUTE[st]}--${r.uuid}`;
   const purge = (x) => (x.st === 'production' ? `<button class="btn danger-outline small" data-act="purgeRecord" data-store="production" data-id="${esc(x.r.uuid)}">Borrar del todo</button>` : '');
-  return `<p class="hint intro">Las fórmulas, los PNT, las elaboraciones en proceso y las materias primas quitadas del índice se guardan aquí. Al restaurarlos vuelven a su lista con sus documentos y vínculos. Una elaboración se puede borrar del todo, con su receta.</p>
+  return `<p class="hint intro">Las fórmulas, los PNT, las elaboraciones en proceso, las materias primas quitadas del índice y las visitas de residuos se guardan aquí. Al restaurarlos vuelven a su lista con sus documentos y vínculos. Una elaboración se puede borrar del todo, con su receta.</p>
     ${rows.length
       ? `<ul class="list">${rows.map((x) => `<li><div class="row"><a class="row-main" href="${esc(href(x))}"><span class="kind">${esc(DELETABLE[x.st])}</span><strong>${esc(recordName(x.st, x.r))}</strong><span class="sub"><span>Eliminad${delG(x.st)} el ${esc(fmtStamp(x.r.deleted_at))}${x.r.deleted_by ? ` por ${esc(x.r.deleted_by)}` : ''}</span></span></a><div class="row-actions"><button class="btn secondary small" data-act="restoreRecord" data-store="${x.st}" data-id="${esc(x.r.uuid)}">Restaurar</button>${purge(x)}</div></div></li>`).join('')}</ul>`
-      : empty('La papelera está vacía.', 'Aquí aparecerán las fórmulas, los PNT, las elaboraciones en proceso y las entradas del índice que elimines.')}`;
+      : empty('La papelera está vacía.', 'Aquí aparecerán las fórmulas, los PNT, las elaboraciones en proceso, las entradas del índice y las visitas de residuos que elimines.')}`;
 }
 /** Aviso de elemento eliminado, con el botón para restaurarlo. */
 function deletedBanner(store, r) {
@@ -1142,7 +1148,7 @@ async function viewSettings() {
       ${persisted === true ? '' : '<button class="btn secondary" data-act="persist">Proteger datos</button><p class="hint">Si Chrome no lo permite, instala primero la app en la pantalla de inicio y vuelve a intentarlo.</p>'}
       ${standalone ? '<p class="hint">App instalada en el teléfono.</p>' : state.deferredInstall ? '<button class="btn secondary" data-act="install">Instalar en el teléfono</button>' : '<p class="hint">Para instalarla: menú de Chrome (⋮) y «Instalar aplicación».</p>'}
     </div></section>
-  <section><h2>Actividad</h2><ul class="list"><li><a class="row" href="#auditoria"><span class="row-main">Ver el registro de actividad</span></a></li><li><a class="row" href="#papelera"><span class="row-main">Papelera: fórmulas, PNT, elaboraciones y entradas del índice</span></a></li><li><a class="row" href="#conservacion"><span class="row-main">Conservación: borrados programados</span></a></li></ul></section>
+  <section><h2>Actividad</h2><ul class="list"><li><a class="row" href="#auditoria"><span class="row-main">Ver el registro de actividad</span></a></li><li><a class="row" href="#papelera"><span class="row-main">Papelera: fórmulas, PNT, elaboraciones, entradas del índice y visitas de residuos</span></a></li><li><a class="row" href="#conservacion"><span class="row-main">Conservación: borrados programados</span></a></li></ul></section>
   <section><h2>Acerca de</h2><div class="panel"><dl class="facts">
       <dt>Versión</dt><dd>FARMA·LAB móvil ${APP_VERSION}</dd>
       <dt>Sesión</dt><dd>${esc(state.profile.name)}</dd>
@@ -1205,7 +1211,7 @@ async function exportBackup(share) {
 }
 
 const ID_RE = /^(?=.{8,64}$)[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/;
-const OWNER_TYPES = ['pnt', 'material', 'packaging', 'biblio', 'balance'];   // dueños de documentos que viajan en las copias
+const OWNER_TYPES = ['pnt', 'material', 'packaging', 'biblio', 'balance', 'waste_visit'];   // dueños de documentos que viajan en las copias
 /** Datos de un documento recibido (copia o sincronización): true si se pueden usar. Las recetas nunca viajan. */
 function docMetaOk(r) {
   if (!r || typeof r !== 'object' || !ID_RE.test(String(r.uuid))) return false;
@@ -1252,6 +1258,7 @@ function validRecord(store, r) {
     case 'balance': return s(r.name) && optNum(r.max_g) && optNum(r.interval_days);
     case 'balance_check': return ID_RE.test(String(r.balance_uuid)) && ['interna', 'externa'].includes(r.kind) && isDay(r.date);
     case 'substance': return s(r.name) && Number.isInteger(r.number) && r.number > 0;
+    case 'waste_visit': return isDay(r.date) && typeof r.taken === 'boolean';
     case 'pharmacist': return s(r.first_name) && s(r.pin_hash) && s(r.pin_salt) && Number.isInteger(r.pin_iterations);
     case 'audit': return s(r.action);
     default: return false;
