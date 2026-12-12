@@ -354,7 +354,7 @@ async function viewProduction(id) {
       <p class="hint">Restáurala para seguir con ella, o bórrala del todo desde la <a href="#papelera">papelera</a>.</p>`;
   }
   const s = await loadSettings();
-  state.materials = await getAll('material');
+  state.materials = await getLive('material');
   state.packs = (await getAll('packaging')).sort(byText('name'));
   const open = p.status === 'en_proceso';
   const editableGuide = ['en_proceso', 'elaborada', 'dispensada'].includes(p.status);
@@ -717,7 +717,7 @@ Object.assign(FORMS, {
         await route();
         return;
       }
-      const [mats, packs, s] = [await getAll('material'), await getAll('packaging'), await loadSettings()];
+      const [mats, packs, s] = [await getLive('material'), await getAll('packaging'), await loadSettings()];
       const bad = rec.weighings.map((w) => findMaterialLot(mats, w.ingredient, w.material_lot)).filter((m) => m && (m.status !== 'aceptado' || lotArchived(m)));
       const elaborated = rec.elaborated_date || todayIso();
       const used = new Set((await getAll('production')).map((x) => x.lot).filter(Boolean));

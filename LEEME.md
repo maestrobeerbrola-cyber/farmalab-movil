@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.43 (prototipo)
+# FARMA·LAB móvil v0.3.44 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,10 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.44
+- **El nº de una materia prima del Índice se puede cambiar** aunque ya tenga envases numerados. Al guardarlo, la app enseña cómo quedan («109.1 → 115.1…») y renumera sus envases, también los que estén en la papelera. Las etiquetas y registros ya impresos llevan el nº antiguo.
+- **Eliminar fichas de materias primas.** Al final de la ficha de un lote, «Eliminar la ficha» la manda a la papelera (para fichas repetidas o registradas por error). Deja de contar en las listas, el stock, los avisos y los registros, y su nº queda libre. Una ficha que ha usado alguna elaboración no se puede eliminar (su registro debe conservarse: se marca como terminada). Desde la papelera se restaura (si su nº no lo tiene ya otra ficha) o se borra del todo con sus documentos.
 
 ## Novedades de la v0.3.43
 - **Residuos: cada contenedor por separado.** La farmacia tiene dos contenedores, Laboratorio y Sala de análisis, y en cada visita se marca Sí o No para cada uno. La visita muestra cuál se han llevado («Retirado 1 de 2», «Se llevaron: Laboratorio») y la lista, «Laboratorio: sí · Sala de análisis: no».

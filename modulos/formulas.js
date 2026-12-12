@@ -91,7 +91,7 @@ async function viewFormulaForm(id) {
   if (id && !f) return empty('Esta fórmula no existe.', '');
   if (f && f.deleted_at) return `${deletedBanner('formula', f)}<p class="hint">Restáurala para poder editarla.</p>`;
   const v = f || { version: '1', target_amount: 100, unit: 'g', type: 'fm', status: 'borrador' };
-  const mats = await getAll('material');
+  const mats = await getLive('material');
   const names = [...new Set(mats.map((m) => m.name))].sort((a, b) => a.localeCompare(b, 'es'));
   const pnts = (await getLive('pnt')).sort(byText('code'));
   const comps = v.components && v.components.length ? v.components : [{}, {}];
@@ -149,7 +149,7 @@ INPUT_HOOKS.push((t) => {
   if (hit && ROLE_LABELS[hit.kind]) role.value = hit.kind;   // si se usa como activo o excipiente según la fórmula, se elige a mano
 });
 CHANGE_HOOKS.push((t) => { if (t.matches('select[name="role"]')) t.dataset.touched = '1'; });
-AFTER_RENDER.push(() => { if ($('form[data-form="formula"]')) getAll('material').then((m) => { state.materials = m; }); });
+AFTER_RENDER.push(() => { if ($('form[data-form="formula"]')) getLive('material').then((m) => { state.materials = m; }); });
 
 Object.assign(ACTIONS, {
   addRow: (el) => {

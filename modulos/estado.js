@@ -52,7 +52,7 @@ async function viewStatusLabels() {
   state.parent = '#materias';
   state.label = null;
   const rows = [
-    ...(await getAll('material')).map((r) => ({ store: 'material', r })),
+    ...(await getLive('material')).map((r) => ({ store: 'material', r })),
     ...(await getAll('packaging')).map((r) => ({ store: 'packaging', r })),
   ].filter(({ store, r }) => ((r.quantity ?? 0) > 0 || r.status === 'rechazado') && !lotArchived(r))
     .sort((a, b) => String(b.r.received_date || b.r.created_at || '').localeCompare(String(a.r.received_date || a.r.created_at || '')));

@@ -630,7 +630,7 @@ async function viewRegister(kind) {
   state.parent = R.back;
   state.label = null;
   const s = await loadSettings();
-  const items = await getAll(R.store);
+  const items = await getLive(R.store);
   const years = [...new Set(items.map((m) => String(m.received_date || m.created_at || '').slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))].sort().reverse();
   const current = String(new Date().getFullYear());
   if (!years.includes(current)) years.unshift(current);
@@ -791,7 +791,7 @@ Object.assign(FORMS, {
     if (!R) return;
     const period = form.elements.period.value;
     const s = await loadSettings();
-    const items = (await getAll(R.store))
+    const items = (await getLive(R.store))
       .filter((m) => period === 'todos' || String(m.received_date || m.created_at || '').startsWith(period))
       .sort((a, b) => String(a.received_date || a.created_at).localeCompare(String(b.received_date || b.created_at)) || String(a.internal_no || '').localeCompare(String(b.internal_no || ''), 'es', { numeric: true }));
     if (!items.length) throw new InputError(kind === 'mp' ? 'No hay lotes recibidos en ese periodo.' : 'No hay material recibido en ese periodo.');

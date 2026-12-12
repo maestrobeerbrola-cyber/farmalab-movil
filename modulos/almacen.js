@@ -147,7 +147,7 @@ const stockClass = (r) => (isNum(r.min_stock) && r.min_stock > 0 && r.quantity <
 
 // ------------------------------------------------------------------ Materias primas
 async function viewMaterials() {
-  const all = (await getAll('material')).sort(byText('name'));
+  const all = (await getLive('material')).sort(byText('name'));
   const items = all.filter((m) => !lotArchived(m));
   const { pendingMsg, archiveLink, archived } = archiveLinks(all, 'material');
   const qty = (m) => (m.quantity > 0 ? `<span class="${stockClass(m)}">${fmtNum(m.quantity)} ${esc(m.unit)}</span>` : '<span class="warn">Sin existencias</span>');
@@ -162,7 +162,7 @@ async function viewMaterials() {
 /** Archivo: lotes terminados, caducados y rechazados con destino; primero los caducados que aún hay que eliminar. */
 async function viewArchive(store) {
   const A = archiveStore(store);
-  const items = (await getAll(store)).filter(lotArchived)
+  const items = (await getLive(store)).filter(lotArchived)
     .sort((a, b) => (pendingElimination(b) - pendingElimination(a)) || archiveDate(b).localeCompare(archiveDate(a)) || byText('name')(a, b));
   const pending = items.filter(pendingElimination).length;
   const list = items.length
@@ -176,7 +176,14 @@ async function viewArchive(store) {
 async function viewMaterial(id) {
   const m = await getOne('material', id);
   if (!m) return empty('Este lote no existe.', 'Puede que el enlace no sea correcto.');
-  const all = await getAll('material');
+  if (m.deleted_at) {
+    // en la papelera: solo sus datos principales y el botón para restaurarla
+    return `${deletedBanner('material', m)}
+      <div class="panel"><h2 class="big">${esc(m.name)}</h2>
+        ${facts([['Nº registro interno', esc(m.internal_no || '—')], ['Lote', esc(m.lot || '—')], ['Proveedor', esc(m.supplier || '—')], ['Recepción', m.received_date ? fmtDay(m.received_date) : '—']])}
+      </div>`;
+  }
+  const all = await getLive('material');
   const group = stockGroups(all.filter((x) => fold(x.name) === fold(m.name)), 'material')[0];
   const sameLots = all.filter((x) => fold(x.name) === fold(m.name) && usable(x));
   let totalLine = '';
@@ -188,7 +195,7 @@ async function viewMaterial(id) {
   const expired = lotExpired(m);
   const reason = archiveReason(m);
   if (reason) state.parent = '#materias--archivo';
-  const used = (await getLive('production')).filter((p) => (p.weighings || []).some((w) => w.material_uuid === m.uuid || (w.material_lot && lc(w.material_lot) === lc(m.lot) && fold(w.ingredient) === fold(m.name))));
+  const used = await productionsUsing(m);
   const q = encodeURIComponent(m.name);
   const retFact = await retentionFact('material', m);
   const sub = substanceOf(m, await getAll('substance'));
@@ -246,8 +253,32 @@ async function viewMaterial(id) {
     </div>
     <p class="hint">Se abren en el navegador; necesitan conexión.</p>
   </div></section>
-  ${used.length ? `<section><h2>Usado en</h2><ul class="list">${used.map((p) => `<li><a class="row" href="#elaboraciones--${esc(p.uuid)}"><div class="row-main"><strong>${esc(p.lot || p.record_code)}</strong><span class="sub"><span>${esc(p.formula_name)}</span></span></div>${pill('production', p.status)}</a></li>`).join('')}</ul></section>` : ''}`;
+  ${used.length ? `<section><h2>Usado en</h2><ul class="list">${used.map((p) => `<li><a class="row" href="#elaboraciones--${esc(p.uuid)}"><div class="row-main"><strong>${esc(p.lot || p.record_code)}</strong><span class="sub"><span>${esc(p.formula_name)}</span></span></div>${pill('production', p.status)}</a></li>`).join('')}</ul></section>` : ''}
+  <section><h2>Eliminar</h2>${used.length
+    ? `<p class="hint">No se puede eliminar: la ${used.length === 1 ? 'usa una elaboración' : `usan ${used.length} elaboraciones`} y su registro debe conservarse. Si ya no queda, márcala como terminada.</p>`
+    : `<button class="btn danger-outline block" data-act="deleteRecord" data-store="material" data-id="${esc(m.uuid)}">Eliminar la ficha</button>
+      <p class="hint">Para fichas repetidas o registradas por error. Pasa a la papelera, desde donde se puede restaurar o borrar del todo.</p>`}</section>`;
 }
+
+/** Elaboraciones (no eliminadas) que han usado un lote de materia prima. */
+const productionsUsing = async (m) => (await getLive('production')).filter((p) => (p.weighings || []).some((w) => w.material_uuid === m.uuid || (w.material_lot && lc(w.material_lot) === lc(m.lot) && fold(w.ingredient) === fold(m.name)))
+  || (p.packaging_used || []).some((u) => u.included && u.material_uuid === m.uuid));
+DELETE_CHECKS.material = async (m) => {
+  const used = await productionsUsing(m);
+  if (used.length) return { block: `${m.name} (lote ${m.lot || '—'}) se ha usado en ${used.length === 1 ? 'la elaboración' : 'las elaboraciones'} ${used.slice(0, 3).map((p) => p.lot || p.record_code).join(', ')}${used.length > 3 ? '…' : ''}: su registro debe conservarse. Si ya no queda, márcala como terminada.` };
+  const docs = await docsOf(m.uuid);
+  return { message: `Deja de contar en el stock y en las listas.${docs.length ? ` Sus documentos (${docs.length}) se quedan con ella en la papelera.` : ''}${m.internal_no ? ` Su nº ${m.internal_no} queda libre.` : ''}` };
+};
+RESTORE_CHECKS.material = async (m) => {
+  if (!m.internal_no) return null;
+  const clash = (await getLive('material')).find((x) => x.uuid !== m.uuid && x.internal_no && lc(x.internal_no) === lc(m.internal_no));
+  return clash ? `El nº ${m.internal_no} ya es de otra ficha: ${clash.name} (lote ${clash.lot || '—'}). Cambia el nº de esa ficha antes de restaurar esta.` : null;
+};
+Object.assign(ACTION_LABELS, {
+  eliminar_material: 'Ficha de materia prima eliminada',
+  restaurar_material: 'Ficha de materia prima restaurada',
+  borrado_definitivo_materia_prima: 'Ficha de materia prima borrada del todo',
+});
 
 /** Ensayos del control de conformidad de un lote (PN/L/PG/005/00, apartado 4.2). */
 function mpQcRow(t = {}) {
@@ -391,7 +422,7 @@ async function updateSubBox(form, commit) {
   if (!box) return;
   const tok = String(Number(box.dataset.tok || 0) + 1);
   box.dataset.tok = tok;
-  const [subs, lots] = await Promise.all([getAll('substance'), getAll('material')]);
+  const [subs, lots] = await Promise.all([getAll('substance'), getLive('material')]);
   if (box.dataset.tok !== tok) return;
   const info = $('[data-sub-info]', box);
   const fresh = $('[data-sub-new]', box);
@@ -493,7 +524,7 @@ function viewMaterialFormHtml(m, subs = [], preset = null) {
 }
 async function viewMaterialForm(id, subId) {
   const m = id ? await getOne('material', id) : null;
-  if (id && !m) return empty('Este lote no existe.', '');
+  if (id && (!m || m.deleted_at)) return empty(m ? 'Esta ficha está en la papelera. Restáurala para cambiarla.' : 'Este lote no existe.', '');
   const subs = m ? [] : await getAll('substance');
   const preset = subId ? liveSubs(subs).find((s) => s.uuid === subId) || null : null;
   if (preset) state.parent = `#indicemp--${preset.uuid}`;
@@ -532,7 +563,7 @@ function stockAdjustForm(store, r) {
 
 async function uniqueInternal(store, value, selfId) {
   if (!value) return;
-  const clash = (await getAll(store)).find((x) => x.uuid !== selfId && x.internal_no && lc(x.internal_no) === lc(value));
+  const clash = (await getLive(store)).find((x) => x.uuid !== selfId && x.internal_no && lc(x.internal_no) === lc(value));
   if (clash) throw new InputError(`El nº de registro interno ${value} ya está asignado a ${clash.name}${clash.lot ? ` (lote ${clash.lot})` : ''}.`);
 }
 
@@ -540,6 +571,7 @@ Object.assign(FORMS, {
   async material(form) {
     const d = formData(form);
     const prev = form.dataset.id ? await getOne('material', form.dataset.id) : null;
+    if (prev && prev.deleted_at) throw new InputError('Esta ficha está en la papelera. Restáurala para cambiarla.');
     const name = str(d.name); const lot = str(d.lot); const code = str(d.code);
     if (!name || !lot) throw new InputError('El nombre y el lote son obligatorios.');
     const quantity = parseNum(d.quantity, prev ? 'Stock actual' : 'Cantidad recibida');
@@ -553,7 +585,7 @@ Object.assign(FORMS, {
     if (!prev && !inspectionDone(reception)) throw new InputError('Marca las tres comprobaciones de la recepción. Si alguna no se cumple, la materia prima no se registra: se devuelve al proveedor.');
     if (d.pack_included === 'on' && !str(d.pack_desc)) throw new InputError('Describe el envase que sirve de acondicionamiento (por ejemplo: frasco de plástico de 100 ml con aplicadores).');
     // Nº de registro interno: el siguiente de su materia prima en el índice (109.4); si no está, se añade al índice.
-    const [subsAll, lotsAll] = await Promise.all([getAll('substance'), getAll('material')]);
+    const [subsAll, lotsAll] = await Promise.all([getAll('substance'), getLive('material')]);
     const live = liveSubs(subsAll);
     const others = lotsAll.filter((x) => !prev || x.uuid !== prev.uuid);
     let sub = null; let newSub = null; let internal = '';
@@ -649,7 +681,7 @@ STATUS_CHECKS.material = async (m, status) => {
   }
   // El nº de registro interno se da al registrar la recepción; los lotes anteriores que no lo tengan lo toman al aceptarlos.
   const sub = m.internal_no ? null : substanceOf(m, await getAll('substance'));
-  const proposed = sub ? nextInternalFor(sub, await getAll('material')) : '';
+  const proposed = sub ? nextInternalFor(sub, await getLive('material')) : '';
   const missing = [];
   if (!m.internal_no && !proposed) missing.push(`el nº de registro interno (añade ${m.name} al índice de materias primas)`);
   if (!inspectionDone(m.reception)) missing.push('la inspección en la recepción');
@@ -674,7 +706,7 @@ STATUS_CHECKS.material = async (m, status) => {
 ALERT_SOURCES.push(async () => {
   const year = 365 * 864e5;
   const tagged = [
-    ...(await getAll('material')).map((r) => ({ r, route: 'materias' })),
+    ...(await getLive('material')).map((r) => ({ r, route: 'materias' })),
     ...(await getAll('packaging')).map((r) => ({ r, route: 'envases' })),
   ];
   const due = tagged.filter(({ r }) => {
@@ -698,7 +730,7 @@ CHANGE_HOOKS.push(async (t) => {
   const form = t.form;
   if (!form || !form.matches('form[data-form="material"]:not([data-id])') || t.name !== 'name') return;
   if (SPEC_FIELDS.some((k) => str(form.elements[k].value))) return;
-  const prev = (await getAll('material')).filter((m) => fold(m.name) === fold(t.value) && SPEC_FIELDS.some((k) => str(k === 'spec_methods' ? specMethods(m) : m[k])))
+  const prev = (await getLive('material')).filter((m) => fold(m.name) === fold(t.value) && SPEC_FIELDS.some((k) => str(k === 'spec_methods' ? specMethods(m) : m[k])))
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
   if (!prev) { await fillFromFn(form, { quiet: true }); return; }
   SPEC_FIELDS.forEach((k) => { form.elements[k].value = k === 'spec_methods' ? specMethods(prev) : (prev[k] || ''); });

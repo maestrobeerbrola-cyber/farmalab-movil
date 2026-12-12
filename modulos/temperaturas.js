@@ -718,7 +718,7 @@ Object.assign(ACTIONS, {
     const kind = (s.temp.points.find((p) => p.id === pid) || reading || inc || {}).kind || 'local';
     const cold = (x) => FRIDGE_RE.test(String(x || ''));
     const keep = kind === 'nevera' ? cold : (x) => !cold(x);
-    const mats = (await getAll('material')).filter((m) => (m.quantity || 0) > 0 && m.status !== 'rechazado' && keep(m.storage));
+    const mats = (await getLive('material')).filter((m) => (m.quantity || 0) > 0 && m.status !== 'rechazado' && keep(m.storage));
     const prods = (await getAll('production')).filter((p) => p.status === 'elaborada' && keep(p.storage));
     const lines = [
       ...mats.sort(byText('name')).map((m) => `${m.name}, lote ${m.lot}${m.internal_no ? ` (${m.internal_no})` : ''}`),

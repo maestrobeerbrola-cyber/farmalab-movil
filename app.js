@@ -6,7 +6,7 @@
  * sincronizarlo más adelante con la versión de PC.
  */
 
-const APP_VERSION = '0.3.43';
+const APP_VERSION = '0.3.44';
 const PREVIEW = document.documentElement.dataset.preview === '1'; // copia de prueba publicada en Claude
 const DB_NAME = 'farmalab-movil';
 const EXPORT_FORMAT = 'farmalab-datos';
@@ -355,11 +355,13 @@ const getAll = (s) => tx(s, 'readonly', (t) => t.objectStore(s).getAll());
  * Al ser un cambio más del registro, viaja en las copias y se aplica en el otro equipo al importarlas.
  */
 const getLive = async (s) => (await getAll(s)).filter((r) => !r.deleted_at);
-const DELETABLE = { formula: 'Fórmula', pnt: 'PNT', production: 'Elaboración', substance: 'Materia prima del índice', waste_visit: 'Visita de residuos' };
-const DELETED_WHAT = { formula: 'fórmula', pnt: 'PNT', production: 'elaboración', substance: 'materia prima del índice', waste_visit: 'visita de residuos' };
-const DELETED_ROUTE = { formula: 'formulas', pnt: 'pnt', production: 'elaboraciones', substance: 'indicemp', waste_visit: 'residuos' };
+/** Lo que se puede borrar del todo desde la papelera, con la acción que queda en la actividad. */
+const PURGEABLE = { production: 'borrado_definitivo_elaboracion', material: 'borrado_definitivo_materia_prima' };
+const DELETABLE = { formula: 'Fórmula', pnt: 'PNT', production: 'Elaboración', substance: 'Materia prima del índice', waste_visit: 'Visita de residuos', material: 'Ficha de materia prima' };
+const DELETED_WHAT = { formula: 'fórmula', pnt: 'PNT', production: 'elaboración', substance: 'materia prima del índice', waste_visit: 'visita de residuos', material: 'ficha de materia prima' };
+const DELETED_ROUTE = { formula: 'formulas', pnt: 'pnt', production: 'elaboraciones', substance: 'indicemp', waste_visit: 'residuos', material: 'materias' };
 const delG = (store) => (store === 'pnt' ? 'o' : 'a');   // eliminado / eliminada
-const recordName = (store, r) => (store === 'pnt' ? `${r.code} ${r.title}` : store === 'production' ? `${r.record_code} ${r.formula_name}` : store === 'substance' ? `${r.number} ${r.name}` : store === 'waste_visit' ? `Visita del ${fmtDay(r.date)}${r.company ? ` (${r.company})` : ''}` : `${r.name}${r.version ? ` (versión ${r.version})` : ''}`);
+const recordName = (store, r) => (store === 'pnt' ? `${r.code} ${r.title}` : store === 'production' ? `${r.record_code} ${r.formula_name}` : store === 'substance' ? `${r.number} ${r.name}` : store === 'waste_visit' ? `Visita del ${fmtDay(r.date)}${r.company ? ` (${r.company})` : ''}` : store === 'material' ? `${r.name}${r.lot ? ` · lote ${r.lot}` : ''}${r.internal_no ? ` (nº ${r.internal_no})` : ''}` : `${r.name}${r.version ? ` (versión ${r.version})` : ''}`);
 const getOne = (s, id) => tx(s, 'readonly', (t) => t.objectStore(s).get(id));
 const metaGet = (k) => tx('meta', 'readonly', (t) => t.objectStore('meta').get(k));
 const metaSet = (k, v) => tx('meta', 'readwrite', (t) => t.objectStore('meta').put(v, k));
@@ -938,11 +940,11 @@ async function viewTrash() {
   }
   rows.sort((a, b) => String(b.r.deleted_at).localeCompare(String(a.r.deleted_at)));
   const href = ({ st, r }) => `#${DELETED_ROUTE[st]}--${r.uuid}`;
-  const purge = (x) => (x.st === 'production' ? `<button class="btn danger-outline small" data-act="purgeRecord" data-store="production" data-id="${esc(x.r.uuid)}">Borrar del todo</button>` : '');
-  return `<p class="hint intro">Las fórmulas, los PNT, las elaboraciones en proceso, las materias primas quitadas del índice y las visitas de residuos se guardan aquí. Al restaurarlos vuelven a su lista con sus documentos y vínculos. Una elaboración se puede borrar del todo, con su receta.</p>
+  const purge = (x) => (PURGEABLE[x.st] ? `<button class="btn danger-outline small" data-act="purgeRecord" data-store="${x.st}" data-id="${esc(x.r.uuid)}">Borrar del todo</button>` : '');
+  return `<p class="hint intro">Las fórmulas, los PNT, las elaboraciones en proceso, las fichas de materias primas, las materias primas quitadas del índice y las visitas de residuos se guardan aquí. Al restaurarlos vuelven a su lista con sus documentos y vínculos. Una elaboración (con su receta) o una ficha de materia prima (con sus documentos) se puede borrar del todo.</p>
     ${rows.length
       ? `<ul class="list">${rows.map((x) => `<li><div class="row"><a class="row-main" href="${esc(href(x))}"><span class="kind">${esc(DELETABLE[x.st])}</span><strong>${esc(recordName(x.st, x.r))}</strong><span class="sub"><span>Eliminad${delG(x.st)} el ${esc(fmtStamp(x.r.deleted_at))}${x.r.deleted_by ? ` por ${esc(x.r.deleted_by)}` : ''}</span></span></a><div class="row-actions"><button class="btn secondary small" data-act="restoreRecord" data-store="${x.st}" data-id="${esc(x.r.uuid)}">Restaurar</button>${purge(x)}</div></div></li>`).join('')}</ul>`
-      : empty('La papelera está vacía.', 'Aquí aparecerán las fórmulas, los PNT, las elaboraciones en proceso, las entradas del índice y las visitas de residuos que elimines.')}`;
+      : empty('La papelera está vacía.', 'Aquí aparecerán las fórmulas, los PNT, las elaboraciones en proceso, las fichas de materias primas, las entradas del índice y las visitas de residuos que elimines.')}`;
 }
 /** Aviso de elemento eliminado, con el botón para restaurarlo. */
 function deletedBanner(store, r) {
@@ -1008,7 +1010,7 @@ async function backupStatus() {
 
 /** Avisos que la app calcula al abrirse: stock, caducidades, cuarentenas, elaboraciones paradas y fichas incompletas. */
 async function computeAlerts() {
-  const [mats, packs, prods] = await Promise.all([getAll('material'), getAll('packaging'), getLive('production')]);
+  const [mats, packs, prods] = await Promise.all([getLive('material'), getAll('packaging'), getLive('production')]);
   const out = [];
   for (const g of stockGroups(mats, 'material')) {
     if (g.low) out.push({ tone: 'red', kind: 'Stock bajo', title: g.name, text: `${g.total > 0 ? `Quedan ${fmtNum(round6(g.total))} ${g.unit}` : 'Sin existencias en uso'} (mínimo ${fmtNum(g.min)} ${g.unit})${g.active ? '. Principio activo' : ''}`, href: `#materias--${g.sample}` });
@@ -1215,7 +1217,7 @@ async function viewSettings() {
       ${persisted === true ? '' : '<button class="btn secondary" data-act="persist">Proteger datos</button><p class="hint">Si Chrome no lo permite, instala primero la app en la pantalla de inicio y vuelve a intentarlo.</p>'}
       ${standalone ? '<p class="hint">App instalada en el teléfono.</p>' : state.deferredInstall ? '<button class="btn secondary" data-act="install">Instalar en el teléfono</button>' : '<p class="hint">Para instalarla: menú de Chrome (⋮) y «Instalar aplicación».</p>'}
     </div></section>
-  <section><h2>Actividad</h2><ul class="list"><li><a class="row" href="#auditoria"><span class="row-main">Ver el registro de actividad</span></a></li><li><a class="row" href="#papelera"><span class="row-main">Papelera: fórmulas, PNT, elaboraciones, entradas del índice y visitas de residuos</span></a></li><li><a class="row" href="#conservacion"><span class="row-main">Conservación: borrados programados</span></a></li></ul></section>
+  <section><h2>Actividad</h2><ul class="list"><li><a class="row" href="#auditoria"><span class="row-main">Ver el registro de actividad</span></a></li><li><a class="row" href="#papelera"><span class="row-main">Papelera: fórmulas, PNT, elaboraciones, fichas de materias primas, entradas del índice y visitas de residuos</span></a></li><li><a class="row" href="#conservacion"><span class="row-main">Conservación: borrados programados</span></a></li></ul></section>
   <section><h2>Acerca de</h2><div class="panel"><dl class="facts">
       <dt>Versión</dt><dd>FARMA·LAB móvil ${APP_VERSION}</dd>
       <dt>Sesión</dt><dd>${esc(state.profile.name)}</dd>
@@ -1605,7 +1607,7 @@ const ACTIONS = {
   // Solo para elaboraciones en la papelera: borrado definitivo, con su receta y sus documentos (como el de conservación).
   purgeRecord: async (el) => {
     const { store, id } = el.dataset;
-    if (store !== 'production') return;
+    if (!PURGEABLE[store]) return;
     const rec = await getOne(store, id);
     if (!rec || !rec.deleted_at) return;
     const docs = await docsOf(rec.uuid);
@@ -1622,7 +1624,7 @@ const ACTIONS = {
       docs.forEach((d) => t.objectStore(FILE_STORE).delete(d.uuid));
       // Para que no vuelva desde el otro equipo al sincronizar o al importar una copia.
       addTombstones(t, [{ store, uuid: rec.uuid }, ...docs.filter((d) => !isLocalOnly(d)).map((d) => ({ store: FILE_STORE, uuid: d.uuid }))], stamp);
-      t.objectStore('audit').put(auditEntry('borrado_definitivo_elaboracion', `${name}${docs.length ? ` (${docs.length} ${docs.length === 1 ? 'documento' : 'documentos'})` : ''}`, stamp));
+      t.objectStore('audit').put(auditEntry(PURGEABLE[store], `${name}${docs.length ? ` (${docs.length} ${docs.length === 1 ? 'documento' : 'documentos'})` : ''}`, stamp));
       t.objectStore('meta').put(stamp, 'lastChange');
     });
     AFTER_SAVE.forEach((fn) => { try { fn(); } catch (err) { console.error(err); } });   // p. ej., enviarlo al otro equipo
