@@ -752,7 +752,7 @@ Object.assign(FORMS, {
       await saveMany(entries, 'marcar_elaborada', `${lot} ${rec.formula_name} (${rec.record_code})`, extra, { settings: ns });
       state.settings = ns;
       const emptied = plan.changes.filter((c) => c.store === 'material' && !(c.after > 0)).map((c) => recordLabel(c.store, c.rec));
-      toast(`Elaborada. Lote ${lot}.${emptied.length ? ` Sin existencias: ${emptied.join(', ')}. Si se ${emptied.length === 1 ? 'ha' : 'han'} terminado, márca${emptied.length === 1 ? 'lo' : 'los'} como terminado${emptied.length === 1 ? '' : 's'} en Almacén.` : ''}`);
+      toast(`Elaborada. Lote ${lot}.${emptied.length ? ` Sin existencias: ${emptied.join(', ')}. Si se ${emptied.length === 1 ? 'ha' : 'han'} agotado, retíra${emptied.length === 1 ? 'lo' : 'los'} por agotado${emptied.length === 1 ? '' : 's'} en Almacén.` : ''}`);
       await route();
       return;
     }

@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.44 (prototipo)
+# FARMA·LAB móvil v0.3.45 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,11 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.45
+- **Retirada del lote** en la ficha de cada materia prima (y de cada material de acondicionamiento): «¿Por qué se retira?» **Por agotada** (se ha acabado el producto; el stock pasa a 0) o **Por caducada** (con su destino: devolución al proveedor o eliminación, y detalle), con fecha y firma. Sustituye a «Marcar como terminada», que estaba dentro de Stock, y al formulario que solo salía cuando el lote ya había caducado.
+- Por caducada se puede retirar también antes de la fecha de caducidad. Un lote ya caducado con existencias solo se retira por caducado; uno en cuarentena, también; los rechazados siguen con su destino.
+- En el archivo y en los registros, «Terminada» pasa a llamarse «Agotada». La retirada se puede deshacer desde la ficha.
 
 ## Novedades de la v0.3.44
 - **El nº de una materia prima del Índice se puede cambiar** aunque ya tenga envases numerados. Al guardarlo, la app enseña cómo quedan («109.1 → 115.1…») y renumera sus envases, también los que estén en la papelera. Las etiquetas y registros ya impresos llevan el nº antiguo.

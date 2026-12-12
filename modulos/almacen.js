@@ -66,12 +66,14 @@ ROUTES.envases = (arg, extra) => (arg === 'nuevo' ? viewPackagingForm() : arg ==
  * su eliminación (devolución al proveedor o eliminación según su peligrosidad), con aviso rojo hasta entonces.
  */
 const ARCHIVE = {
-  material: { route: 'materias', g: 'a', label: { terminada: 'Terminada', caducada: 'Caducada', rechazada: 'Rechazada' }, title: 'Terminadas, caducadas y rechazadas', list: 'materias primas', audit: 'materia_prima' },
-  packaging: { route: 'envases', g: 'o', label: { terminada: 'Terminado', caducada: 'Caducado', rechazada: 'Rechazado' }, title: 'Terminados, caducados y rechazados', list: 'material de acondicionamiento', audit: 'acondicionamiento' },
+  material: { route: 'materias', g: 'a', label: { terminada: 'Agotada', caducada: 'Caducada', rechazada: 'Rechazada' }, title: 'Agotadas, caducadas y rechazadas', list: 'materias primas', audit: 'materia_prima' },
+  packaging: { route: 'envases', g: 'o', label: { terminada: 'Agotado', caducada: 'Caducado', rechazada: 'Rechazado' }, title: 'Agotados, caducados y rechazados', list: 'material de acondicionamiento', audit: 'acondicionamiento' },
 };
 const archiveStore = (store) => ARCHIVE[store] || ARCHIVE.material;
 const unitOf = (store, r) => (store === 'packaging' ? 'unidades' : (r.unit || ''));
 const lotExpired = (r) => isDay(r.expiry) && daysUntil(r.expiry) < 0;
+/** «Caducó el 3/11/2026», o su caducidad si se retiró por caducado antes de la fecha. */
+const expiryWhen = (r, g = 'a') => (!isDay(r.expiry) ? `Caducad${g}` : lotExpired(r) ? `Caducó el ${fmtDay(r.expiry)}` : `Retirad${g} por caducidad (caduca el ${fmtDay(r.expiry)})`);
 function archiveReason(r) {
   if (!r) return '';
   if (r.closure && ['terminada', 'caducada'].includes(r.closure.reason)) return r.closure.reason;
@@ -88,9 +90,9 @@ function archiveWhen(r, store = 'material') {
   const { g } = archiveStore(store);
   const c = r.closure || {};
   const reason = archiveReason(r);
-  if (reason === 'terminada') return `Terminad${g} el ${fmtDay(c.date)}${c.by ? ` por ${c.by}` : ''}`;
+  if (reason === 'terminada') return `Agotad${g}: retirad${g} el ${fmtDay(c.date)}${c.by ? ` por ${c.by}` : ''}`;
   if (reason === 'rechazada') return `Rechazad${g}${isDay(r.decision_date) ? ` el ${fmtDay(r.decision_date)}` : ''}. ${DISPOSALS[r.disposal.method]} el ${fmtDay(r.disposal.date)}`;
-  const when = isDay(r.expiry) ? `Caducó el ${fmtDay(r.expiry)}` : `Caducad${g}`;
+  const when = expiryWhen(r, g);
   if (r.closure) return `${when}. ${DISPOSALS[c.method] || 'Retirado'} el ${fmtDay(c.date)}`;
   return `${when}. ${pendingElimination(r) ? `Quedan ${fmtNum(r.quantity)} ${unitOf(store, r)}: pendiente de eliminar` : 'Sin existencias'}`;
 }
@@ -98,9 +100,9 @@ function archiveWhen(r, store = 'material') {
 function closureNote(r) {
   const c = r.closure || {};
   const reason = archiveReason(r);
-  if (reason === 'terminada') return `Lote terminado el ${fmtDay(c.date)}${c.by ? ` (${c.by})` : ''}`;
+  if (reason === 'terminada') return `Lote agotado, retirado el ${fmtDay(c.date)}${c.by ? ` (${c.by})` : ''}`;
   if (reason !== 'caducada') return '';
-  if (r.closure) return `Caducado: ${lc(DISPOSALS[c.method] || 'retirado')} el ${fmtDay(c.date)}${c.detail ? ` (${c.detail})` : ''}${c.by ? ` por ${c.by}` : ''}`;
+  if (r.closure) return `${lotExpired(r) || !isDay(r.expiry) ? 'Caducado' : `Retirado por caducidad (caduca el ${fmtDay(r.expiry)})`}: ${lc(DISPOSALS[c.method] || 'retirado')} el ${fmtDay(c.date)}${c.detail ? ` (${c.detail})` : ''}${c.by ? ` por ${c.by}` : ''}`;
   return r.quantity > 0 ? 'Caducado: eliminación pendiente de registrar' : 'Caducado, sin existencias';
 }
 /** Aviso de caducados por eliminar y botón del archivo, bajo la lista. */
@@ -154,12 +156,12 @@ async function viewMaterials() {
   const list = items.length
     ? `<ul class="list" data-list>${items.map((m) => `<li data-text="${esc(lc([m.name, m.lot, m.internal_no, m.code, m.supplier, m.qc_no].join(' ')))}"><a class="row" href="#materias--${esc(m.uuid)}"><div class="row-main"><strong>${esc(m.name)}${m.internal_no ? ` <span class="code">${esc(m.internal_no)}</span>` : ''}</strong><span class="sub"><span>Lote ${esc(m.lot)}</span><span>Cad. ${fmtDay(m.expiry)}</span>${qty(m)}${kindTag(m.kind)}${packIncluded(m) ? '<span class="doc-tag">Envase incluido</span>' : ''}${m.edo ? '<span class="doc-tag edo">EDO</span>' : ''}</span></div>${pill('material', m.status)}</a></li>`).join('')}</ul><p class="none" data-none hidden>Ningún lote coincide con la búsqueda.${archived ? ' Si ya se ha terminado, ha caducado o se ha devuelto, búscalo en el archivo.' : ''}</p>`
     : all.length
-      ? empty('No hay lotes en uso.', 'Los lotes terminados, caducados y rechazados están en el archivo.')
+      ? empty('No hay lotes en uso.', 'Los lotes agotados, caducados y rechazados están en el archivo.')
       : empty('Aún no hay materias primas registradas.', 'Registra la primera recepción con «Nuevo lote».');
   return `${segmented(STORE_TABS, '#materias')}${pendingMsg}${items.length ? searchBox('Buscar nombre, lote, nº interno o proveedor') : ''}${list}${archiveLink}${all.length ? '<p class="more"><a href="#registromp">Registro de materias primas en PDF (anexo II)</a> · <a href="#etiquetaestado">Etiquetas de estado</a></p>' : ''}${fab('#materias--nueva', 'Nuevo lote')}`;
 }
 
-/** Archivo: lotes terminados, caducados y rechazados con destino; primero los caducados que aún hay que eliminar. */
+/** Archivo: lotes agotados, caducados y rechazados con destino; primero los caducados que aún hay que eliminar. */
 async function viewArchive(store) {
   const A = archiveStore(store);
   const items = (await getLive(store)).filter(lotArchived)
@@ -167,7 +169,7 @@ async function viewArchive(store) {
   const pending = items.filter(pendingElimination).length;
   const list = items.length
     ? `<ul class="list" data-list>${items.map((r) => `<li data-text="${esc(lc([r.name, r.lot, r.internal_no, r.code, r.supplier, r.capacity, A.label[archiveReason(r)]].join(' ')))}"><a class="row" href="#${A.route}--${esc(r.uuid)}"><div class="row-main"><strong>${esc(r.name)}${r.capacity && store === 'packaging' ? ` ${esc(r.capacity)}` : ''}${r.internal_no ? ` <span class="code">${esc(r.internal_no)}</span>` : ''}</strong><span class="sub">${r.lot ? `<span>Lote ${esc(r.lot)}</span>` : ''}<span class="${pendingElimination(r) ? 'bad' : ''}">${esc(archiveWhen(r, store))}</span></span></div>${archivePill(r, store)}</a></li>`).join('')}</ul><p class="none" data-none hidden>Nada del archivo coincide con la búsqueda.</p>`
-    : empty('El archivo está vacío.', `Aquí pasan los lotes que marques como terminados, los que caduquen y los rechazados cuando registres su destino.`);
+    : empty('El archivo está vacío.', `Aquí pasan los lotes que retires por agotados o por caducados, los que caduquen y los rechazados cuando registres su destino.`);
   return `<h2>${esc(A.title)}</h2><p class="hint intro">Lotes de ${esc(A.list)} que ya no están en uso: no salen en la lista ni se pueden usar en elaboraciones. Conservan su ficha, sus documentos y las elaboraciones en que se usaron, y siguen en el registro en PDF.</p>
     ${pending ? `<p class="msg error">${pending === 1 ? 'Un lote caducado tiene' : `${pending} lotes caducados tienen`} existencias: retíralo${pending === 1 ? '' : 's'} del laboratorio y registra su eliminación en su ficha.</p>` : ''}
     ${items.length ? searchBox('Buscar nombre, lote o nº interno') : ''}${list}`;
@@ -233,7 +235,6 @@ async function viewMaterial(id) {
     ['Toxicidad y peligrosidad', val(m.toxicity)],
   ])}${specMissing(m).length ? `<p class="hint spaced">Falta: ${esc(specMissing(m).join(', '))}. Se completa en «Editar ficha».</p>` : ''}${m.observations ? `<p class="pre spaced">${esc(m.observations)}</p>` : ''}</div></section>
   ${await materialQcSection(m)}
-  ${pendingElimination(m) ? `<section><h2>Eliminación del lote caducado</h2>${expiredDisposalForm(m, 'material')}</section>` : ''}
   ${reason ? `<section><h2>Registro</h2>
     <p><a class="btn block secondary" href="#fichamp--${esc(m.uuid)}">${ICON.doc}Registro y especificaciones en PDF (${esc((await loadSettings()).fn.mp_code)})</a></p></section>`
     : `<section><h2>Decisión de aceptación o rechazo</h2>${statusButtons('material', m)}
@@ -242,8 +243,9 @@ async function viewMaterial(id) {
     ${m.status === 'aceptado' ? reviewBlock(m, 'material') : ''}
     ${statusLabelButton('material', m)}
     <p><a class="btn block secondary" href="#fichamp--${esc(m.uuid)}">${ICON.doc}Registro y especificaciones en PDF (${esc((await loadSettings()).fn.mp_code)})</a></p></section>
-  <section><h2>Stock</h2>${stockAdjustForm('material', m)}${finishBlock(m, 'material')}</section>
+  <section><h2>Stock</h2>${stockAdjustForm('material', m)}</section>
   ${group && group.low ? `<p class="msg error">Stock bajo de ${esc(m.name)}: quedan ${fmtNum(group.total)} ${esc(group.unit)} y el mínimo es ${fmtNum(group.min)} ${esc(group.unit)}.</p>` : ''}`}
+  ${withdrawSection(m, 'material')}
   ${await docsSection('material', m.uuid, ['boletin', 'fds', 'especificaciones', 'otro'], 'Boletín de análisis, ficha de seguridad y otros documentos')}
   <section><h2>Alertas y retiradas</h2><div class="panel stack">
     <p>Consulta en la AEMPS si hay alertas o retiradas que afecten a esta materia prima o a sus medicamentos.</p>
@@ -255,7 +257,7 @@ async function viewMaterial(id) {
   </div></section>
   ${used.length ? `<section><h2>Usado en</h2><ul class="list">${used.map((p) => `<li><a class="row" href="#elaboraciones--${esc(p.uuid)}"><div class="row-main"><strong>${esc(p.lot || p.record_code)}</strong><span class="sub"><span>${esc(p.formula_name)}</span></span></div>${pill('production', p.status)}</a></li>`).join('')}</ul></section>` : ''}
   <section><h2>Eliminar</h2>${used.length
-    ? `<p class="hint">No se puede eliminar: la ${used.length === 1 ? 'usa una elaboración' : `usan ${used.length} elaboraciones`} y su registro debe conservarse. Si ya no queda, márcala como terminada.</p>`
+    ? `<p class="hint">No se puede eliminar: la ${used.length === 1 ? 'usa una elaboración' : `usan ${used.length} elaboraciones`} y su registro debe conservarse. Si ya no queda, retírala por agotada.</p>`
     : `<button class="btn danger-outline block" data-act="deleteRecord" data-store="material" data-id="${esc(m.uuid)}">Eliminar la ficha</button>
       <p class="hint">Para fichas repetidas o registradas por error. Pasa a la papelera, desde donde se puede restaurar o borrar del todo.</p>`}</section>`;
 }
@@ -265,7 +267,7 @@ const productionsUsing = async (m) => (await getLive('production')).filter((p) =
   || (p.packaging_used || []).some((u) => u.included && u.material_uuid === m.uuid));
 DELETE_CHECKS.material = async (m) => {
   const used = await productionsUsing(m);
-  if (used.length) return { block: `${m.name} (lote ${m.lot || '—'}) se ha usado en ${used.length === 1 ? 'la elaboración' : 'las elaboraciones'} ${used.slice(0, 3).map((p) => p.lot || p.record_code).join(', ')}${used.length > 3 ? '…' : ''}: su registro debe conservarse. Si ya no queda, márcala como terminada.` };
+  if (used.length) return { block: `${m.name} (lote ${m.lot || '—'}) se ha usado en ${used.length === 1 ? 'la elaboración' : 'las elaboraciones'} ${used.slice(0, 3).map((p) => p.lot || p.record_code).join(', ')}${used.length > 3 ? '…' : ''}: su registro debe conservarse. Si ya no queda, retírala por agotada.` };
   const docs = await docsOf(m.uuid);
   return { message: `Deja de contar en el stock y en las listas.${docs.length ? ` Sus documentos (${docs.length}) se quedan con ella en la papelera.` : ''}${m.internal_no ? ` Su nº ${m.internal_no} queda libre.` : ''}` };
 };
@@ -335,46 +337,64 @@ function archiveBanner(r, store = 'material') {
   const undo = (label) => `<button class="btn small secondary" type="button" data-act="reopenLot" data-store="${store}" data-id="${esc(r.uuid)}">${label}</button>`;
   const inArchive = 'Está en el archivo: no sale en la lista ni se puede usar en elaboraciones.';
   if (reason === 'terminada') {
-    return `<div class="msg plain reminder"><p>Se marcó como terminad${g} el ${fmtDay(c.date)}${c.by ? ` por ${esc(c.by)}` : ''}${c.left > 0 ? ` (en la app quedaban ${fmtNum(c.left)} ${unit})` : ''}. ${inArchive}</p>${undo('Devolver a la lista')}</div>`;
+    return `<div class="msg plain reminder"><p>Retirad${g} por agotad${g} el ${fmtDay(c.date)}${c.by ? ` por ${esc(c.by)}` : ''}${c.left > 0 ? ` (en la app quedaban ${fmtNum(c.left)} ${unit})` : ''}. ${inArchive}</p>${undo('Devolver a la lista')}</div>`;
   }
   if (reason === 'rechazada') {
     const d = r.disposal;
     return `<div class="msg plain reminder"><p>Rechazad${g}${isDay(r.decision_date) ? ` el ${fmtDay(r.decision_date)}` : ''}. ${esc(DISPOSALS[d.method])} el ${fmtDay(d.date)}${d.detail ? ` (${esc(d.detail)})` : ''}${d.by ? ` por ${esc(d.by)}` : ''}. ${inArchive}</p>${undo('Anular el registro del destino')}</div>`;
   }
   if (reason === 'caducada') {
-    const when = isDay(r.expiry) ? `Caducó el ${fmtDay(r.expiry)}` : `Caducad${g}`;
-    if (r.closure) return `<div class="msg plain reminder"><p>${when}. ${esc(DISPOSALS[c.method] || 'Retirado')} el ${fmtDay(c.date)}${c.detail ? ` (${esc(c.detail)})` : ''}${c.by ? ` por ${esc(c.by)}` : ''}. Está en el archivo.</p>${undo('Anular el registro de la eliminación')}</div>`;
-    if (pendingElimination(r)) return `<p class="msg error">${when} y quedan ${fmtNum(r.quantity)} ${unit}. Ha salido de la lista y no se puede usar: retíralo del laboratorio y registra su eliminación más abajo.</p>`;
+    const when = expiryWhen(r, g);
+    if (r.closure) return `<div class="msg plain reminder"><p>${when}. ${esc(DISPOSALS[c.method] || 'Retirado')} el ${fmtDay(c.date)}${c.detail ? ` (${esc(c.detail)})` : ''}${c.by ? ` por ${esc(c.by)}` : ''}. Está en el archivo.</p>${undo('Anular la retirada')}</div>`;
+    if (pendingElimination(r)) return `<p class="msg error">${when} y quedan ${fmtNum(r.quantity)} ${unit}. Ha salido de la lista y no se puede usar: retíralo del laboratorio y regístralo más abajo, en «Retirada del lote».</p>`;
     return `<p class="msg plain">${when}, sin existencias. Está en el archivo.</p>`;
   }
   if (canFinish(r) && !(r.quantity > 0)) {
-    return `<div class="msg warn reminder"><p>No quedan existencias. Si se ha terminado, márcalo como terminado: saldrá de la lista y pasará al archivo.</p><button class="btn small" type="button" data-act="finishLot" data-store="${store}" data-id="${esc(r.uuid)}">Marcar como terminad${g}</button></div>`;
+    return `<div class="msg warn reminder"><p>No quedan existencias. Si se ha agotado, retíralo: saldrá de la lista y pasará al archivo.</p><button class="btn small" type="button" data-act="finishLot" data-store="${store}" data-id="${esc(r.uuid)}">Retirar por agotad${g}</button></div>`;
   }
   return '';
 }
-/** Botón para pasar al archivo un lote que se ha acabado. */
-function finishBlock(r, store = 'material') {
-  if (!canFinish(r)) return '';
+/** Se puede retirar por caducado: no rechazado (tiene su destino), sin retirar y, si ya caducó, con existencias. */
+const canExpire = (r) => !r.deleted_at && !r.closure && r.status !== 'rechazado' && (!lotExpired(r) || (r.quantity ?? 0) > 0);
+/**
+ * Retirada del lote (v0.3.45): por agotado (sale al archivo; motivo guardado 'terminada') o por caducado (devolución
+ * al proveedor o eliminación según su peligrosidad), con fecha y firma. Un caducado con existencias solo puede
+ * retirarse por caducado.
+ */
+function withdrawSection(r, store = 'material') {
   const { g } = archiveStore(store);
-  return `<div class="panel stack spaced">
-    <p><strong>¿Se ha acabado?</strong> Al marcarlo como terminado sale de la lista y pasa al archivo con su ficha, sus documentos y su trazabilidad.</p>
-    <button class="btn secondary small" type="button" data-act="finishLot" data-store="${store}" data-id="${esc(r.uuid)}">${ICON.archive}Marcar como terminad${g}</button>
-  </div>`;
+  const agot = canFinish(r) && !lotExpired(r);
+  const cad = canExpire(r);
+  if (!agot && !cad) return '';
+  const unit = esc(unitOf(store, r));
+  const left = isNum(r.quantity) && r.quantity > 0 ? `${fmtNum(r.quantity)} ${unit}` : '';
+  const only = agot && cad ? '' : agot ? 'agotado' : 'caducado';
+  const opt = (value, title, note) => `<label class="check withdraw-opt"><input type="radio" name="why" value="${value}"${only === value ? ' checked' : ''}><span><strong>${title}</strong><span class="hint">${note}</span></span></label>`;
+  return `<section><h2>Retirada del lote</h2>
+    <form class="panel form" data-form="withdrawLot" data-store="${store}" data-id="${esc(r.uuid)}" novalidate>
+      ${formMsg()}
+      <fieldset class="group"><legend>¿Por qué se retira?</legend><div class="checks">
+        ${agot ? opt('agotado', `Por agotad${g}`, `Se ha acabado el producto.${left ? ` En la app quedan ${left}: el stock pasa a 0.` : ''}`) : ''}
+        ${cad ? opt('caducado', `Por caducad${g}`, lotExpired(r) ? `Caducó el ${fmtDay(r.expiry)}${left ? ` y quedan ${left}` : ''}: devolución al proveedor o eliminación.` : `Se devuelve al proveedor o se elimina según su peligrosidad.${isDay(r.expiry) ? ` Caduca el ${fmtDay(r.expiry)}.` : ''}`) : ''}
+      </div></fieldset>
+      <div data-why-cad${only === 'caducado' ? '' : ' hidden'}>
+        ${field('Destino', `<select name="method">${options(['', ...Object.keys(DISPOSALS)], '', { '': 'Elegir', ...DISPOSALS })}</select>`)}
+        ${field('Detalle', text('detail', 'maxlength="200"'), store === 'packaging' ? 'Cómo se ha eliminado o nº de albarán de devolución.' : 'Método de eliminación según su peligrosidad o nº de albarán de devolución.')}
+      </div>
+      <div class="grid2">
+        ${field('Fecha', dateInput('date', todayIso(), `max="${todayIso()}"`))}
+        ${signerField('by', 'Firma')}
+      </div>
+      <button class="btn secondary block" type="submit">${ICON.archive}Retirar el lote</button>
+      <p class="hint">Sale de la lista y pasa al archivo con su ficha, sus documentos y su trazabilidad. Si te equivocas, se puede deshacer desde su ficha.</p>
+    </form>
+  </section>`;
 }
-/** Lote caducado con existencias: devolución al proveedor o eliminación según su peligrosidad, que se registra. */
-function expiredDisposalForm(r, store = 'material') {
-  return `<form class="panel form" data-form="expiredDisposal" data-store="${store}" data-id="${esc(r.uuid)}" novalidate>
-    ${formMsg()}
-    <p class="hint">Quedan ${fmtNum(r.quantity)} ${esc(unitOf(store, r))}. Devuélvelo al proveedor o elimínalo por un método adecuado a sus características. Mientras tanto, mantenlo aparte para que no se use.</p>
-    <div class="grid2">
-      ${field('Destino', `<select name="method">${options(['', ...Object.keys(DISPOSALS)], '', { '': 'Elegir', ...DISPOSALS })}</select>`)}
-      ${field('Fecha', dateInput('date', todayIso()))}
-    </div>
-    ${field('Detalle', text('detail', 'maxlength="200"'), store === 'packaging' ? 'Cómo se ha eliminado o nº de albarán de devolución.' : 'Método de eliminación según su peligrosidad o nº de albarán de devolución.')}
-    ${signerField('by', 'Firma')}
-    <button class="btn secondary block" type="submit">Registrar la eliminación</button>
-  </form>`;
-}
+CHANGE_HOOKS.push((t) => {
+  if (t.name !== 'why' || !t.closest('form[data-form="withdrawLot"]')) return;
+  const box = $('[data-why-cad]', t.form);
+  if (box) box.hidden = t.form.elements.why.value !== 'caducado';
+});
 /** Revisión anual del estado del producto por el farmacéutico (PN/L/PG/005/00, 4.3). */
 function reviewBlock(m, store = 'material') {
   const r = lastReview(m);
@@ -832,7 +852,6 @@ NEEDED.materialQc = {
   },
 };
 NEEDED.recordDisposal = { goal: 'completar el registro del lote rechazado', fields: () => ['method', 'date'] };
-NEEDED.expiredDisposal = { goal: 'registrar la eliminación del lote caducado', fields: () => ['method', 'date'] };
 NEEDED.packaging = {
   goal: 'generar el registro de acondicionamiento (anexo II)',
   fields: (f) => [
@@ -867,9 +886,9 @@ Object.assign(ACTIONS, {
     const left = isNum(r.quantity) && r.quantity > 0 ? r.quantity : 0;
     const what = `${r.name}${r.lot ? ` (lote ${r.lot})` : ''}`;
     const ok = await ask({
-      title: `Marcar como terminad${A.g}`,
+      title: `Retirar por agotad${A.g}`,
       message: `${what} sale de la lista de ${A.list} y pasa al archivo, con su ficha, sus documentos y las elaboraciones en que se usó. Ya no se podrá usar en elaboraciones.${left ? `\n\nEn la app quedan ${fmtNum(left)} ${unitOf(store, r)}: el stock pasa a 0.` : ''}\n\nSi te equivocas, puedes devolverlo a la lista desde el archivo.`,
-      confirmLabel: `Marcar como terminad${A.g}`, signer: true,
+      confirmLabel: 'Retirar', signer: true,
     });
     if (!ok) return;
     r.closure = { reason: 'terminada', date: todayIso(), by: ok, left };
@@ -898,17 +917,17 @@ Object.assign(ACTIONS, {
     const finished = c.reason === 'terminada';
     const stockLine = c.left > 0 ? ` El stock vuelve a ${fmtNum(c.left)} ${unitOf(store, r)}.` : '';
     const ok = await ask({
-      title: finished ? 'Devolver a la lista' : 'Anular el registro de la eliminación',
+      title: finished ? 'Devolver a la lista' : 'Anular la retirada por caducado',
       message: finished
         ? `${what} vuelve a la lista de ${A.list}.${stockLine || ' Su stock sigue en 0: regularízalo si queda algo.'}${lotExpired(r) ? '\n\nComo está caducado, seguirá en el archivo como caducado.' : ''}`
-        : `Se anula el registro de la eliminación de ${what}.${stockLine} Seguirá en el archivo como caducado pendiente de eliminar.`,
+        : `Se anula la retirada de ${what}.${stockLine} ${lotExpired(r) ? 'Seguirá en el archivo como caducado pendiente de eliminar.' : 'Vuelve a la lista.'}`,
       confirmLabel: finished ? 'Devolver a la lista' : 'Anular',
     });
     if (!ok) return;
     if (!(r.quantity > 0) && c.left > 0) r.quantity = c.left;
     r.closure = null;
     await save(store, r, finished ? `lote_reabierto_${A.audit}` : `eliminacion_anulada_${A.audit}`, `${r.name}${r.lot ? ` / ${r.lot}` : ''}`);
-    toast(finished && !lotExpired(r) ? 'Vuelve a estar en la lista.' : 'Registro de la eliminación anulado.');
+    toast(!lotExpired(r) ? 'Vuelve a estar en la lista.' : 'Retirada anulada.');
     await route();
   },
 });
@@ -925,19 +944,34 @@ Object.assign(FORMS, {
     toast(`Destino registrado: ${m.name}${m.lot ? ` (lote ${m.lot})` : ''} pasa al archivo.`);
     location.hash = `#${archiveStore(store).route}`;
   },
-  async expiredDisposal(form) {
+  async withdrawLot(form) {
     const store = form.dataset.store === 'packaging' ? 'packaging' : 'material';
-    const m = await getOne(store, form.dataset.id);
-    if (!m || !pendingElimination(m)) throw new InputError('Este lote no está pendiente de eliminar.');
+    const A = archiveStore(store);
+    const r = await getOne(store, form.dataset.id);
+    if (!r || r.deleted_at) throw new InputError('Este lote ya no existe.');
     const d = formData(form);
-    if (!DISPOSALS[d.method]) throw new InputError('Indica si se ha devuelto al proveedor o se ha eliminado.');
+    if (!['agotado', 'caducado'].includes(d.why)) throw new InputError('Indica por qué se retira: por agotado o por caducado.');
     if (!isDay(d.date)) throw new InputError('Indica la fecha.');
-    const left = m.quantity;
-    m.closure = { reason: 'caducada', method: d.method, date: d.date, detail: str(d.detail).slice(0, 200), by: readSigner(form, 'by'), left };
-    m.quantity = 0;
-    await save(store, m, `eliminacion_caducada_${archiveStore(store).audit}`, `${m.name}${m.lot ? ` / ${m.lot}` : ''}: ${fmtNum(left)} ${unitOf(store, m)}, ${lc(DISPOSALS[d.method])} el ${fmtDay(d.date)}`);
-    toast('Eliminación registrada.');
-    await route();
+    if (d.date > todayIso()) throw new InputError('La fecha no puede ser posterior a hoy.');
+    const by = readSigner(form, 'by');
+    const left = isNum(r.quantity) && r.quantity > 0 ? r.quantity : 0;
+    const name = `${r.name}${r.lot ? ` / ${r.lot}` : ''}${r.internal_no ? ` (${r.internal_no})` : ''}`;
+    if (d.why === 'agotado') {
+      if (!canFinish(r) || lotExpired(r)) throw new InputError(lotExpired(r) ? 'Está caducado: retíralo por caducado.' : 'Solo se retira por agotado un lote aceptado o bloqueado.');
+      if (left && !(await ask({ title: `Retirar por agotad${A.g}`, message: `En la app quedan ${fmtNum(left)} ${unitOf(store, r)}: el stock pasa a 0.`, confirmLabel: 'Retirar' }))) return;
+      r.closure = { reason: 'terminada', date: d.date, by, left };
+      r.quantity = 0;
+      await save(store, r, `lote_terminado_${A.audit}`, `${name}${left ? `: quedaban ${fmtNum(left)} ${unitOf(store, r)}` : ''}${by !== state.profile.name ? ` (firma ${by})` : ''}`);
+      toast(`Retirad${A.g} por agotad${A.g}: está en el archivo.`);
+    } else {
+      if (!canExpire(r)) throw new InputError('Este lote no se puede retirar por caducado.');
+      if (!DISPOSALS[d.method]) throw new InputError('Indica si se ha devuelto al proveedor o se ha eliminado.');
+      r.closure = { reason: 'caducada', method: d.method, date: d.date, detail: str(d.detail).slice(0, 200), by, left };
+      r.quantity = 0;
+      await save(store, r, `eliminacion_caducada_${A.audit}`, `${name}: ${left ? `${fmtNum(left)} ${unitOf(store, r)}, ` : ''}${lc(DISPOSALS[d.method])} el ${fmtDay(d.date)}${lotExpired(r) ? '' : ' (antes de caducar)'}${by !== state.profile.name ? ` (firma ${by})` : ''}`);
+      toast(`Retirad${A.g} por caducad${A.g}: está en el archivo.`);
+    }
+    location.hash = `#${A.route}`;
   },
   async packElimination(form) {
     const p = await getOne('packaging', form.dataset.id);
@@ -963,15 +997,15 @@ Object.assign(ACTION_LABELS, {
   revision_anual_acondicionamiento: 'Revisión anual de acondicionamiento',
   destino_rechazo_acondicionamiento: 'Destino de acondicionamiento rechazado',
   eliminacion_acondicionamiento: 'Eliminación de acondicionamiento caducado u obsoleto',
-  lote_terminado_materia_prima: 'Lote de materia prima terminado',
+  lote_terminado_materia_prima: 'Lote de materia prima retirado por agotado',
   lote_reabierto_materia_prima: 'Lote de materia prima devuelto a la lista',
-  eliminacion_caducada_materia_prima: 'Eliminación de materia prima caducada',
-  eliminacion_anulada_materia_prima: 'Eliminación de materia prima caducada anulada',
+  eliminacion_caducada_materia_prima: 'Materia prima retirada por caducado',
+  eliminacion_anulada_materia_prima: 'Retirada por caducado anulada (materia prima)',
   destino_anulado_materia_prima: 'Destino de materia prima rechazada anulado',
-  lote_terminado_acondicionamiento: 'Material de acondicionamiento terminado',
+  lote_terminado_acondicionamiento: 'Material de acondicionamiento retirado por agotado',
   lote_reabierto_acondicionamiento: 'Material de acondicionamiento devuelto a la lista',
-  eliminacion_caducada_acondicionamiento: 'Eliminación de acondicionamiento caducado',
-  eliminacion_anulada_acondicionamiento: 'Eliminación de acondicionamiento caducado anulada',
+  eliminacion_caducada_acondicionamiento: 'Acondicionamiento retirado por caducado',
+  eliminacion_anulada_acondicionamiento: 'Retirada por caducado anulada (acondicionamiento)',
   destino_anulado_acondicionamiento: 'Destino de acondicionamiento rechazado anulado',
 });
 
@@ -984,7 +1018,7 @@ async function viewPackagings() {
   const list = items.length
     ? `<ul class="list" data-list>${items.map((p) => `<li data-text="${esc(lc([p.name, p.lot, p.internal_no, p.supplier, p.capacity].join(' ')))}"><a class="row" href="#envases--${esc(p.uuid)}"><div class="row-main"><strong>${esc(p.name)}${p.internal_no ? ` <span class="code">${esc(p.internal_no)}</span>` : ''}</strong><span class="sub"><span>${esc(PACK_KINDS[p.kind] || 'Primario')}</span>${p.lot ? `<span>Lote ${esc(p.lot)}</span>` : ''}${qty(p)}${isDay(p.expiry) ? `<span>Cad. ${fmtDay(p.expiry)}</span>` : ''}</span></div>${pill('packaging', p.status)}</a></li>`).join('')}</ul><p class="none" data-none hidden>Nada coincide con la búsqueda.${archived ? ' Si ya se ha terminado, ha caducado o se ha devuelto, búscalo en el archivo.' : ''}</p>`
     : all.length
-      ? empty('No hay material en uso.', 'El terminado, el caducado y el rechazado están en el archivo.')
+      ? empty('No hay material en uso.', 'El agotado, el caducado y el rechazado están en el archivo.')
       : empty('Aún no hay material de acondicionamiento.', 'Registra tarros, frascos, cápsulas, cajas o prospectos con «Nuevo envase».');
   const registerLink = all.length ? '<p class="more"><a href="#registroac">Registro de material de acondicionamiento en PDF (anexo II)</a> · <a href="#etiquetaestado">Etiquetas de estado</a></p>' : '';
   return `${segmented(STORE_TABS, '#envases')}${pendingMsg}${items.length ? searchBox('Buscar envase, lote o nº interno') : ''}${list}${archiveLink}${registerLink}${fab('#envases--nuevo', 'Nuevo envase')}`;
@@ -1017,7 +1051,6 @@ async function viewPackaging(id) {
     ${p.observations ? `<p class="pre spaced">${esc(p.observations)}</p>` : ''}
     <div class="actions spaced"><a class="btn secondary small" href="#envases--${esc(p.uuid)}--editar">Editar ficha</a></div>
   </div>
-  ${pendingElimination(p) ? `<section><h2>Eliminación del material caducado</h2>${expiredDisposalForm(p, 'packaging')}</section>` : ''}
   ${reason ? `<section><h2>Registro</h2>
     <p><a class="btn block secondary" href="#fichaenv--${esc(p.uuid)}">${ICON.doc}Registro en PDF (${esc((await loadSettings()).fn.pack_code)})</a></p></section>`
     : `<section><h2>Decisión de aceptación o rechazo</h2>${statusButtons('packaging', p)}
@@ -1025,7 +1058,8 @@ async function viewPackaging(id) {
     ${p.status === 'aceptado' ? reviewBlock(p, 'packaging') + eliminationForm(p) : ''}
     ${statusLabelButton('packaging', p)}
     <p><a class="btn block secondary" href="#fichaenv--${esc(p.uuid)}">${ICON.doc}Registro en PDF (${esc((await loadSettings()).fn.pack_code)})</a></p></section>
-  <section><h2>Stock</h2>${stockAdjustForm('packaging', p)}<p class="hint">El stock baja solo cuando una elaboración que usa este envase se marca como elaborada.</p>${finishBlock(p, 'packaging')}</section>`}
+  <section><h2>Stock</h2>${stockAdjustForm('packaging', p)}<p class="hint">El stock baja solo cuando una elaboración que usa este envase se marca como elaborada.</p></section>`}
+  ${withdrawSection(p, 'packaging')}
   ${await docsSection('packaging', p.uuid, ['especificaciones', 'otro'])}
   ${used.length ? `<section><h2>Usado en</h2><ul class="list">${used.map((x) => `<li><a class="row" href="#elaboraciones--${esc(x.uuid)}"><div class="row-main"><strong>${esc(x.lot || x.record_code)}</strong><span class="sub"><span>${esc(x.formula_name)}</span></span></div>${pill('production', x.status)}</a></li>`).join('')}</ul></section>` : ''}`;
 }
