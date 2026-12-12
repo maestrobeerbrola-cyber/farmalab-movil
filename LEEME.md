@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.42 (prototipo)
+# FARMA·LAB móvil v0.3.43 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,10 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.43
+- **Residuos: cada contenedor por separado.** La farmacia tiene dos contenedores, Laboratorio y Sala de análisis, y en cada visita se marca Sí o No para cada uno. La visita muestra cuál se han llevado («Retirado 1 de 2», «Se llevaron: Laboratorio») y la lista, «Laboratorio: sí · Sala de análisis: no».
+- Los contenedores se cambian en Residuos → «Cambiar» (hasta 6). Las visitas ya registradas conservan los suyos; las de antes de esta versión siguen como un solo contenedor y, al corregirlas, se marcan los de ahora.
 
 ## Novedades de la v0.3.42
 - **Elegir quién firma.** Donde un registro lleva la firma de un farmacéutico hay un desplegable con todos los farmacéuticos dados de alta (los de baja no salen); por defecto, el que ha entrado. Está en las lecturas e incidencias de temperatura, las calibraciones de las balanzas, las visitas de residuos, la inspección en la recepción y el control de conformidad de materias primas, la inspección del acondicionamiento, la revisión anual, el destino de los rechazados, la eliminación de caducados y de envases, lote terminado, el farmacéutico que elabora, el control de calidad y la decisión sobre el preparado.

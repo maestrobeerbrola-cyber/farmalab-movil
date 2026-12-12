@@ -599,3 +599,12 @@ details.history .history-body > .list:last-child, details.history .history-body 
 /* Firma: «Otra persona» abre una casilla para escribir el nombre */
 input[data-signer-other] { margin-top: 8px; }
 select[data-signer] { text-overflow: ellipsis; }
+
+/* Residuos: un Sí / No por contenedor */
+.waste-conts .cont-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 -8px; padding: 6px 8px; border-radius: 10px; }
+.waste-conts .cont-row + .cont-row { border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
+.waste-conts .cont-name { font-weight: 600; overflow-wrap: anywhere; }
+.waste-conts .cont-row.need .cont-name::after { content: " *"; color: var(--red); font-weight: 700; }
+.waste-conts .cont-row.need-empty { background: #fff8f7; box-shadow: inset 0 0 0 2px var(--red); }
+.waste-conts .yesno { display: flex; flex: none; gap: 18px; }
+.waste-conts .yesno .check { padding: 8px 0; }

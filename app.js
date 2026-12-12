@@ -6,7 +6,7 @@
  * sincronizarlo más adelante con la versión de PC.
  */
 
-const APP_VERSION = '0.3.42';
+const APP_VERSION = '0.3.43';
 const PREVIEW = document.documentElement.dataset.preview === '1'; // copia de prueba publicada en Claude
 const DB_NAME = 'farmalab-movil';
 const EXPORT_FORMAT = 'farmalab-datos';
@@ -164,6 +164,7 @@ const DEFAULT_SETTINGS = {
   // PNT de recepción, control de conformidad y almacenamiento de materias primas (Formulario Nacional)
   fn: { mp_code: 'PN/L/PG/005/00', mp_related: '', pack_code: 'PN/L/PG/006/00', pack_related: '', temp_code: 'PN/L/PG/009/00', temp_related: '', bal_code: 'PN/L/OF/001/00', bal_related: '', guide_code: 'RD 175/2001', guide_related: '' },
   temp: { points: DEFAULT_TEMP_POINTS },
+  waste: { containers: ['Laboratorio', 'Sala de análisis'] },   // contenedores de residuos de la farmacia (v0.3.43)
   updated_at: '',
 };
 
@@ -440,6 +441,8 @@ function normalizeSettings(stored) {
   if (typeof s.fn.bal_related !== 'string') s.fn.bal_related = '';
   const points = (saved.temp && Array.isArray(saved.temp.points) ? saved.temp.points : []).filter(validTempPoint);
   s.temp = { points: (points.length ? points : DEFAULT_TEMP_POINTS).map((p) => ({ id: p.id, name: str(p.name).slice(0, 60), kind: p.kind, min: p.min, max: p.max })) };
+  const conts = [...new Set((saved.waste && Array.isArray(saved.waste.containers) ? saved.waste.containers : []).map((x) => str(x).slice(0, 40)).filter(Boolean))].slice(0, 6);
+  s.waste = { containers: conts.length ? conts : [...DEFAULT_SETTINGS.waste.containers] };
   return s;
 }
 /**
