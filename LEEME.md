@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.41 (prototipo)
+# FARMA·LAB móvil v0.3.42 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,13 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.42
+- **Elegir quién firma.** Donde un registro lleva la firma de un farmacéutico hay un desplegable con todos los farmacéuticos dados de alta (los de baja no salen); por defecto, el que ha entrado. Está en las lecturas e incidencias de temperatura, las calibraciones de las balanzas, las visitas de residuos, la inspección en la recepción y el control de conformidad de materias primas, la inspección del acondicionamiento, la revisión anual, el destino de los rechazados, la eliminación de caducados y de envases, lote terminado, el farmacéutico que elabora, el control de calidad y la decisión sobre el preparado.
+- Aceptar o rechazar un lote, la revisión anual, marcarlo como terminado y rechazar un preparado preguntan quién firma si hay más de un farmacéutico.
+- El personal elaborador de la guía es ahora una casilla por farmacéutico (se pueden marcar varios).
+- La inspección en la recepción y los controles de calidad, que también puede hacer otra persona, tienen «Otra persona…» para escribir su nombre.
+- El registro de actividad sigue a nombre de quien ha entrado y anota la firma cuando es de otro farmacéutico.
 
 ## Novedades de la v0.3.41
 - **Controles más limpios.** En Temperaturas, las lecturas del mes quedan recogidas en una línea («Lecturas de noviembre de 2026 · 42 lecturas · 1 fuera de rango») que se despliega al pulsarla, y debajo está el botón del registro mensual en PDF. Lo mismo en la ficha de cada balanza con sus calibraciones.

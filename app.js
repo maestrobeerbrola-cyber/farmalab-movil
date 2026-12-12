@@ -6,7 +6,7 @@
  * sincronizarlo más adelante con la versión de PC.
  */
 
-const APP_VERSION = '0.3.41';
+const APP_VERSION = '0.3.42';
 const PREVIEW = document.documentElement.dataset.preview === '1'; // copia de prueba publicada en Claude
 const DB_NAME = 'farmalab-movil';
 const EXPORT_FORMAT = 'farmalab-datos';
@@ -537,7 +537,12 @@ const decimal = (name, attrs = '') => `<input type="text" inputmode="decimal" au
    NEEDED[nombre] = { goal: 'generar …', after: texto o (form) => texto, when: (form) => ¿se aplica?, fields: (form) => [entrada…] }.
    Cada entrada es un nombre de campo, un elemento (o lista) o [nombre o elemento(s), ¿relleno?].
    Llevan un asterisco rojo y, mientras están vacías, un recuadro rojo. */
-const isFilled = (el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : Boolean(str(el.value)));
+const isFilled = (el) => {
+  if (el.type === 'checkbox' || el.type === 'radio') return el.checked;
+  // «Otra persona» en un desplegable de firma: cuenta el nombre escrito
+  if (el.matches && el.matches('select[data-signer]') && el.value === OTHER_SIGNER) return Boolean(el.form && str(el.form.elements[`${el.name}_other`] && el.form.elements[`${el.name}_other`].value));
+  return Boolean(str(el.value));
+};
 function needTarget(el) {
   if (el.classList.contains('display-input')) return el.closest('.display') || el;
   if (el.type === 'checkbox' || el.type === 'radio') return el.closest('.check') || el;
@@ -611,8 +616,11 @@ function reportError(err, form) {
   }
 }
 
-/** Diálogo de confirmación dentro de la app. Si typed tiene valor, hay que escribirlo para confirmar. */
-function ask({ title, message, confirmLabel = 'Aceptar', cancelLabel = 'Cancelar', danger = false, typed = '' }) {
+/**
+ * Diálogo de confirmación dentro de la app. Si typed tiene valor, hay que escribirlo para confirmar.
+ * Con signer, si hay más de un farmacéutico, deja elegir quién firma; al aceptar devuelve esa firma (texto) en vez de true.
+ */
+function ask({ title, message, confirmLabel = 'Aceptar', cancelLabel = 'Cancelar', danger = false, typed = '', signer = false }) {
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'dialog';
@@ -621,6 +629,7 @@ function ask({ title, message, confirmLabel = 'Aceptar', cancelLabel = 'Cancelar
       <h2 id="dlg-title">${esc(title)}</h2>
       ${String(message).split('\n\n').map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}
       ${typed ? `<label class="field"><span>Escribe ${esc(typed)} para confirmar</span><input type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>` : ''}
+      ${signer && signers().length > 1 ? `<label class="field"><span>Firma</span>${signerSelect('dlg_signer', typeof signer === 'string' ? signer : undefined)}</label>` : ''}
       <div class="dialog-actions">
         <button type="button" class="btn secondary" data-dlg="cancel">${esc(cancelLabel)}</button>
         <button type="button" class="btn${danger ? ' danger' : ''}" data-dlg="ok">${esc(confirmLabel)}</button>
@@ -632,7 +641,9 @@ function ask({ title, message, confirmLabel = 'Aceptar', cancelLabel = 'Cancelar
       ok.disabled = true;
       input.addEventListener('input', () => { ok.disabled = str(input.value).toUpperCase() !== typed; });
     }
-    const finish = (value) => { if (d.open) d.close(); d.remove(); resolve(value); };
+    const sigSel = $('select[data-signer]', d);
+    const okValue = () => (signer ? (sigSel ? sigSel.value : state.profile.name) || state.profile.name : true);
+    const finish = (value) => { const v = value ? okValue() : false; if (d.open) d.close(); d.remove(); resolve(v); };
     d.addEventListener('click', (e) => { const b = e.target.closest('[data-dlg]'); if (b && !b.disabled) finish(b.dataset.dlg === 'ok'); });
     d.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
     d.showModal();
@@ -673,6 +684,59 @@ async function pinFields(pin) {
   return { pin_salt: salt, pin_iterations: PBKDF2_ITERATIONS, pin_hash: await hashPin(pin, salt, PBKDF2_ITERATIONS) };
 }
 const pinMatches = async (p, pin) => Boolean(p && p.pin_hash) && (await hashPin(pin || '', p.pin_salt, p.pin_iterations)) === p.pin_hash;
+
+/*
+ * Quién firma (v0.3.42). Donde un registro lleva la firma de un farmacéutico se elige en un desplegable entre los
+ * dados de alta (activos); por defecto, el que ha entrado. Se guarda su firma (texto). Una firma anterior que ya no es
+ * de ningún farmacéutico activo (baja, ficha borrada, texto antiguo) sigue como opción al corregir. Con other, las
+ * casillas que también puede rellenar otra persona (inspecciones, control de calidad) añaden «Otra persona».
+ * El registro de actividad sigue a nombre de quien ha entrado.
+ */
+const OTHER_SIGNER = '__otra';
+function signers() {
+  const list = (state.pharmacists || []).map(signatureOf).filter(Boolean);
+  const me = state.profile && state.profile.name;
+  if (me && !list.includes(me)) list.unshift(me);
+  return [...new Set(list)];
+}
+const isSigner = (v) => signers().includes(str(v));
+function signerSelect(name, current, { other = false, attrs = '' } = {}) {
+  const list = signers();
+  const cur = str(current);
+  const value = current === undefined || current === null ? str(state.profile && state.profile.name) : cur;
+  const extra = value && !list.includes(value) ? (other ? null : value) : null;   // con «otra persona», lo que no es de la lista va escrito
+  const isOther = other && value && !list.includes(value);
+  const opts = [
+    ...(value ? [] : ['<option value="" selected>Elige quién firma</option>']),
+    ...list.map((sg) => `<option value="${esc(sg)}"${sg === value ? ' selected' : ''}>${esc(sg)}</option>`),
+    ...(extra ? [`<option value="${esc(extra)}" selected>${esc(extra)}</option>`] : []),
+    ...(other ? [`<option value="${OTHER_SIGNER}"${isOther ? ' selected' : ''}>Otra persona…</option>`] : []),
+  ];
+  const sel = `<select name="${esc(name)}" data-signer ${attrs}>${opts.join('')}</select>`;
+  if (!other) return sel;
+  return `${sel}<input type="text" name="${esc(name)}_other" data-signer-other maxlength="120" placeholder="Nombre y apellidos" value="${esc(isOther ? value : '')}"${isOther ? '' : ' hidden'}>`;
+}
+const signerField = (name, label, current, opts = {}) => field(label, signerSelect(name, current, opts), opts.hint || '');
+/** La firma elegida: una de la lista, la que ya tenía el registro o, si se permite, el nombre escrito de otra persona. */
+function readSigner(form, name, prev, { other = false, required = true, label = 'quién firma' } = {}) {
+  const el = form.elements[name];
+  const v = str(el && el.value);
+  if (other && v === OTHER_SIGNER) {
+    const t = str(form.elements[`${name}_other`] && form.elements[`${name}_other`].value).slice(0, 120);
+    if (!t) throw new InputError(`Has elegido «Otra persona»: escribe su nombre y apellidos.`);
+    return t;
+  }
+  if (!v) { if (required) throw new InputError(`Elige ${label}.`); return ''; }
+  if (!isSigner(v) && v !== str(prev)) throw new InputError(`Elige ${label} de la lista de farmacéuticos.`);
+  return v;
+}
+CHANGE_HOOKS.push((t) => {
+  if (!t.matches || !t.matches('select[data-signer]')) return;
+  const box = t.parentElement && $(`input[name="${t.name}_other"]`, t.parentElement);
+  if (!box) return;
+  box.hidden = t.value !== OTHER_SIGNER;
+  if (!box.hidden) box.focus();
+});
 /** Hasta v0.3.31 había un solo usuario por equipo: pasa a ser el primer farmacéutico, con su PIN y permiso de gestión. */
 async function migrateLegacyProfile() {
   if ((await getAll('pharmacist')).length) return;
@@ -1142,7 +1206,7 @@ async function viewSettings() {
       <li><a class="row" href="#farmaceuticos--${esc(state.profile.uuid)}"><span class="row-main"><strong>Mi ficha y mi PIN</strong><span class="sub"><span>Firmas como ${esc(state.profile.name)}</span></span></span></a></li>
       <li><a class="row" href="#farmaceuticos"><span class="row-main">Farmacéuticos (${state.pharmacists.length})${isAdmin() ? ': añadir, dar de baja, asignar PIN' : ''}</span></a></li>
     </ul>
-    <p class="hint">Cada farmacéutico entra con su PIN y los registros quedan firmados con su nombre, apellidos y nº de colegiado. Para cambiar de farmacéutico, bloquea la app (candado de arriba). Se bloquea sola tras 5 minutos en segundo plano o 15 sin usarla. El PIN impide el acceso desde la app, pero los datos no están cifrados: protege también el equipo con su propio bloqueo.</p></section>
+    <p class="hint">Cada farmacéutico entra con su PIN. Los registros proponen la firma de quien ha entrado (nombre, apellidos y nº de colegiado) y en cada uno se puede elegir otro farmacéutico de la lista. Para cambiar de sesión, bloquea la app (candado de arriba). Se bloquea sola tras 5 minutos en segundo plano o 15 sin usarla. El PIN impide el acceso desde la app, pero los datos no están cifrados: protege también el equipo con su propio bloqueo.</p></section>
   <section><h2>Almacenamiento</h2><div class="panel stack">
       <p>${persisted === true ? 'Datos protegidos: Chrome no los borrará para liberar espacio.' : 'Datos sin protección permanente: si el teléfono se queda sin espacio, Chrome podría borrarlos.'} ${usage}</p>
       ${persisted === true ? '' : '<button class="btn secondary" data-act="persist">Proteger datos</button><p class="hint">Si Chrome no lo permite, instala primero la app en la pantalla de inicio y vuelve a intentarlo.</p>'}
@@ -1484,15 +1548,21 @@ const ACTIONS = {
     if (!STATUS_ACTIONS[store] || !STATUS[store][status]) return;
     const rec = await getOne(store, id);
     if (!rec || rec.status === status) return;
-    const check = STATUS_CHECKS[store] ? await STATUS_CHECKS[store](rec, status) : null;
-    if (check && !(await ask(check))) return;
+    const decides = (store === 'material' || store === 'packaging') && ['aceptado', 'rechazado'].includes(status);
+    let check = STATUS_CHECKS[store] ? await STATUS_CHECKS[store](rec, status) : null;
+    // la aceptación o el rechazo se firma: con varios farmacéuticos se elige quién, aunque no haya nada que avisar
+    if (decides && !check && signers().length > 1) {
+      check = { title: `${status === 'aceptado' ? 'Aceptar' : 'Rechazar'}: ${recordLabel(store, rec)}`, message: `La decisión queda registrada con fecha de hoy y la firma que elijas.`, confirmLabel: status === 'aceptado' ? 'Aceptar' : 'Rechazar' };
+    }
+    let answer = true;
+    if (check) { answer = await ask({ ...check, signer: decides }); if (!answer) return; }
     if (check && typeof check.apply === 'function') check.apply(rec);   // p. ej., el nº de registro interno al aceptar
     rec.status = status;
-    if ((store === 'material' || store === 'packaging') && ['aceptado', 'rechazado'].includes(status)) {
+    if (decides) {
       rec.decision_date = todayIso();
-      rec.decision_by = state.profile.name;
+      rec.decision_by = typeof answer === 'string' ? answer : state.profile.name;
     }
-    await save(store, rec, STATUS_ACTIONS[store], `${recordLabel(store, rec)}: ${STATUS[store][status]}`);
+    await save(store, rec, STATUS_ACTIONS[store], `${recordLabel(store, rec)}: ${STATUS[store][status]}${decides && rec.decision_by !== state.profile.name ? ` (firma ${rec.decision_by})` : ''}`);
     toast(`Estado cambiado a ${STATUS[store][status]}.`);
     await route();
   },

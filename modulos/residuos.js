@@ -74,7 +74,7 @@ async function viewWasteVisit(id) {
         ['Contenedor', v.taken ? 'Se lo han llevado' : 'No se lo han llevado'],
         ['Empresa', esc(v.company || '—')],
         v.doc_no ? ['Nº del documento', esc(v.doc_no)] : null,
-        ['Registrada por', esc(v.by || '—')],
+        ['Firma', esc(v.by || '—')],
         v.edited_by ? ['Corregida por', esc(v.edited_by)] : null,
         v.notes ? ['Observaciones', esc(v.notes)] : null,
       ])}
@@ -103,7 +103,7 @@ async function viewWasteForm(id) {
     ${field('Nº del documento', text('doc_no', `value="${esc(v ? v.doc_no || '' : '')}" maxlength="60" placeholder="Opcional"`), 'El del documento o albarán que entrega la empresa.')}
     ${field('Observaciones', `<textarea name="notes" maxlength="1000" placeholder="Opcional">${esc(v ? v.notes || '' : '')}</textarea>`)}
     ${v ? '' : `<div class="field"><span>Documento de la empresa</span>${filePicker()}<span class="hint">Puedes adjuntarlo también después, desde la visita.</span></div>`}
-    <p class="hint">Firma: ${esc(state.profile.name)}.</p>
+    ${signerField('by', 'Firma', v ? v.by || '' : undefined)}
     <button class="btn block" type="submit">${v ? 'Guardar la corrección' : 'Guardar la visita'}</button>
   </form>`;
 }
@@ -118,7 +118,8 @@ Object.assign(FORMS, {
     if (!WASTE_TAKEN[d.taken]) throw new InputError('Indica si se han llevado el contenedor.');
     if (!str(d.company)) throw new InputError('Indica la empresa de recogida.');
     const rec = {
-      ...(prev || { uuid: newId(), by: state.profile.name }),
+      ...(prev || { uuid: newId() }),
+      by: readSigner(form, 'by', prev && prev.by),
       date: d.date, taken: d.taken === 'si', company: str(d.company).slice(0, 80), doc_no: str(d.doc_no).slice(0, 60), notes: str(d.notes).slice(0, 1000),
     };
     if (prev) rec.edited_by = state.profile.name;

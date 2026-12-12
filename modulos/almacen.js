@@ -230,7 +230,7 @@ async function viewMaterial(id) {
   ${reason ? `<section><h2>Registro</h2>
     <p><a class="btn block secondary" href="#fichamp--${esc(m.uuid)}">${ICON.doc}Registro y especificaciones en PDF (${esc((await loadSettings()).fn.mp_code)})</a></p></section>`
     : `<section><h2>Decisión de aceptación o rechazo</h2>${statusButtons('material', m)}
-    <p class="hint">Al aceptar o rechazar, la decisión queda fechada y firmada con tu nombre. El nº de registro interno se le da al registrar la recepción: anótalo en la etiqueta del envase.</p>
+    <p class="hint">Al aceptar o rechazar, la decisión queda fechada y firmada por el farmacéutico que elijas. El nº de registro interno se le da al registrar la recepción: anótalo en la etiqueta del envase.</p>
     ${m.status === 'rechazado' ? disposalForm(m, 'material') : ''}
     ${m.status === 'aceptado' ? reviewBlock(m, 'material') : ''}
     ${statusLabelButton('material', m)}
@@ -271,7 +271,7 @@ async function materialQcSection(m) {
     <div data-rows="mpqc">${(tests.length ? tests : [{}]).map((t) => mpQcRow(t)).join('')}</div>
     <button type="button" class="btn secondary small" data-act="addRow" data-kind="mpqc">${ICON.plus}Añadir ensayo</button>
     <div class="grid2">
-      ${field('Realizado por', text('qc_by', `value="${esc(qc.by ?? state.profile.name ?? '')}" maxlength="120"`))}
+      ${signerField('qc_by', 'Realizado por', qc.by, { other: true })}
       ${field('Fecha del control', dateInput('qc_date', qc.date))}
     </div>
     ${field('Fecha de repetición del control analítico', dateInput('retest_date', m.retest_date), 'Solo si procede (en lugar de la caducidad).')}
@@ -289,6 +289,7 @@ function disposalForm(m, store = 'material') {
       ${field('Fecha', dateInput('date', d.date || todayIso()))}
     </div>
     ${field('Detalle', text('detail', `value="${esc(d.detail || '')}" maxlength="200"`), 'Nº de albarán de devolución o método de eliminación según su peligrosidad.')}
+    ${signerField('by', 'Firma', d.by)}
     <button class="btn secondary block" type="submit">Registrar el destino</button>
     <p class="hint">Mientras tanto, mantenlo aparte y etiquetado como rechazado.</p>
   </form>`;
@@ -339,6 +340,7 @@ function expiredDisposalForm(r, store = 'material') {
       ${field('Fecha', dateInput('date', todayIso()))}
     </div>
     ${field('Detalle', text('detail', 'maxlength="200"'), store === 'packaging' ? 'Cómo se ha eliminado o nº de albarán de devolución.' : 'Método de eliminación según su peligrosidad o nº de albarán de devolución.')}
+    ${signerField('by', 'Firma')}
     <button class="btn secondary block" type="submit">Registrar la eliminación</button>
   </form>`;
 }
@@ -361,7 +363,10 @@ function eliminationForm(p) {
       ${field('Unidades eliminadas', `<input type="text" inputmode="numeric" name="qty" maxlength="7">`)}
       ${field('Motivo', `<select name="reason">${options(Object.keys(PACK_ELIMINATION), 'caducado', { caducado: 'Caducado', obsoleto: 'Obsoleto', deteriorado: 'Deteriorado' })}</select>`)}
     </div>
-    ${field('Fecha', dateInput('date', todayIso()))}
+    <div class="grid2">
+      ${field('Fecha', dateInput('date', todayIso()))}
+      ${signerField('by', 'Firma')}
+    </div>
     <button class="btn secondary block" type="submit">Registrar la eliminación</button>
     <p class="hint">Queda en las observaciones del registro y se descuenta del stock.</p>
   </form>`;
@@ -460,7 +465,7 @@ function viewMaterialFormHtml(m, subs = [], preset = null) {
     <fieldset class="group"><legend>Inspección en la recepción</legend>
       ${Object.entries(MP_RECEPTION_CHECKS).map(([k, label]) => checkbox(`rc_${k}`, esc(label), Boolean(v.reception && v.reception[k]))).join('')}
       <div class="grid2">
-        ${field('Realizada por', text('rc_by', `value="${esc((v.reception && v.reception.by) ?? state.profile.name ?? '')}" maxlength="120"`))}
+        ${signerField('rc_by', 'Realizada por', v.reception ? v.reception.by : undefined, { other: true })}
         ${field('Fecha', dateInput('rc_date', (v.reception && v.reception.date) || v.received_date || todayIso()))}
       </div>
       <p class="hint">Si algo no es correcto, la materia prima no se registra: se devuelve al proveedor. Al registrarla queda en cuarentena, con la etiqueta original del proveedor.</p>
@@ -543,7 +548,7 @@ Object.assign(FORMS, {
     const containers = intOrNull(d.containers, 'Nº de envases');
     const reception = {
       ...Object.fromEntries(Object.keys(MP_RECEPTION_CHECKS).map((k) => [k, d[`rc_${k}`] === 'on'])),
-      by: str(d.rc_by).slice(0, 120), date: isDay(d.rc_date) ? d.rc_date : null,
+      by: readSigner(form, 'rc_by', prev && prev.reception && prev.reception.by, { other: true, required: false }), date: isDay(d.rc_date) ? d.rc_date : null,
     };
     if (!prev && !inspectionDone(reception)) throw new InputError('Marca las tres comprobaciones de la recepción. Si alguna no se cumple, la materia prima no se registra: se devuelve al proveedor.');
     if (d.pack_included === 'on' && !str(d.pack_desc)) throw new InputError('Describe el envase que sirve de acondicionamiento (por ejemplo: frasco de plástico de 100 ml con aplicadores).');
@@ -608,7 +613,7 @@ Object.assign(FORMS, {
     m.qc = {
       tests: tests.map((t, i) => ({ test: str(t).slice(0, 120), method: str(methods[i]).slice(0, 160), result: str(results[i]).slice(0, 160), ok: oks[i] === 'si' ? true : oks[i] === 'no' ? false : null }))
         .filter((t) => t.test || t.result || t.method),
-      by: str(all.get('qc_by')).slice(0, 120),
+      by: readSigner(form, 'qc_by', m.qc && m.qc.by, { other: true, required: false }),
       date: isDay(all.get('qc_date')) ? all.get('qc_date') : null,
       methods: (m.qc && m.qc.methods) || '',   // desde la v0.3.14 los procedimientos analíticos van en las especificaciones
     };
@@ -640,7 +645,7 @@ Object.assign(FORMS, {
 STATUS_CHECKS.material = async (m, status) => {
   if (!['aceptado', 'rechazado'].includes(status)) return null;
   if (status === 'rechazado') {
-    return { title: 'Rechazar materia prima', message: `Se registrará el rechazo de ${m.name} (lote ${m.lot}) con fecha de hoy y a tu nombre. Debe devolverse al proveedor o eliminarse lo antes posible, y mantenerse aparte y etiquetada mientras tanto. Después registra su destino.`, confirmLabel: 'Rechazar', danger: true };
+    return { title: 'Rechazar materia prima', message: `Se registrará el rechazo de ${m.name} (lote ${m.lot}) con fecha de hoy. Debe devolverse al proveedor o eliminarse lo antes posible, y mantenerse aparte y etiquetada mientras tanto. Después registra su destino.`, confirmLabel: 'Rechazar', danger: true };
   }
   // El nº de registro interno se da al registrar la recepción; los lotes anteriores que no lo tengan lo toman al aceptarlos.
   const sub = m.internal_no ? null : substanceOf(m, await getAll('substance'));
@@ -659,7 +664,7 @@ STATUS_CHECKS.material = async (m, status) => {
     title: 'Aceptar materia prima',
     message: missing.length
       ? `Falta ${missing.join('; ')}. Mientras no se compruebe que cumple sus especificaciones, debería seguir en cuarentena.${numberLine}\n\n¿Aceptarla igualmente?`
-      : `Se registrará la aceptación de ${m.name} (lote ${m.lot}) con fecha de hoy y a tu nombre.${numberLine}`,
+      : `Se registrará la aceptación de ${m.name} (lote ${m.lot}) con fecha de hoy.${numberLine}`,
     confirmLabel: missing.length ? 'Aceptar igualmente' : 'Aceptar',
     apply: proposed ? (rec) => { rec.internal_no = proposed; rec.substance_uuid = sub.uuid; } : null,
   };
@@ -814,10 +819,10 @@ Object.assign(ACTIONS, {
       message: store === 'material'
         ? `Confirma que has revisado el estado de ${m.name} (lote ${m.lot}): aspecto, envase cerrado y sin daños, etiquetado legible, condiciones de conservación y caducidad.`
         : `Confirma que has revisado el estado de ${m.name}${m.lot ? ` (lote ${m.lot})` : ''}: limpio y sin daños, bien almacenado, etiquetado legible y dentro de caducidad. Si hay material caducado u obsoleto, registra su eliminación.`,
-      confirmLabel: 'Registrar revisión',
+      confirmLabel: 'Registrar revisión', signer: true,
     });
     if (!ok) return;
-    m.reviews = [...(Array.isArray(m.reviews) ? m.reviews : []), { date: todayIso(), by: state.profile.name }].slice(-20);
+    m.reviews = [...(Array.isArray(m.reviews) ? m.reviews : []), { date: todayIso(), by: ok }].slice(-20);
     await save(store, m, store === 'material' ? 'revision_anual_materia_prima' : 'revision_anual_acondicionamiento', `${m.name}${m.lot ? ` / ${m.lot}` : ''}`);
     toast('Revisión registrada.');
     await route();
@@ -832,10 +837,10 @@ Object.assign(ACTIONS, {
     const ok = await ask({
       title: `Marcar como terminad${A.g}`,
       message: `${what} sale de la lista de ${A.list} y pasa al archivo, con su ficha, sus documentos y las elaboraciones en que se usó. Ya no se podrá usar en elaboraciones.${left ? `\n\nEn la app quedan ${fmtNum(left)} ${unitOf(store, r)}: el stock pasa a 0.` : ''}\n\nSi te equivocas, puedes devolverlo a la lista desde el archivo.`,
-      confirmLabel: `Marcar como terminad${A.g}`,
+      confirmLabel: `Marcar como terminad${A.g}`, signer: true,
     });
     if (!ok) return;
-    r.closure = { reason: 'terminada', date: todayIso(), by: state.profile.name, left };
+    r.closure = { reason: 'terminada', date: todayIso(), by: ok, left };
     r.quantity = 0;
     await save(store, r, `lote_terminado_${A.audit}`, `${r.name}${r.lot ? ` / ${r.lot}` : ''}${r.internal_no ? ` (${r.internal_no})` : ''}${left ? `: quedaban ${fmtNum(left)} ${unitOf(store, r)}` : ''}`);
     toast(`${what} está ahora en el archivo.`);
@@ -883,7 +888,7 @@ Object.assign(FORMS, {
     const d = formData(form);
     if (!DISPOSALS[d.method]) throw new InputError('Indica si se ha devuelto al proveedor o se ha eliminado.');
     if (!isDay(d.date)) throw new InputError('Indica la fecha.');
-    m.disposal = { method: d.method, date: d.date, detail: str(d.detail).slice(0, 200), by: state.profile.name };
+    m.disposal = { method: d.method, date: d.date, detail: str(d.detail).slice(0, 200), by: readSigner(form, 'by', m.disposal && m.disposal.by) };
     await save(store, m, store === 'material' ? 'destino_rechazo_materia_prima' : 'destino_rechazo_acondicionamiento', `${m.name}${m.lot ? ` / ${m.lot}` : ''}: ${lc(DISPOSALS[d.method])} el ${fmtDay(d.date)}`);
     toast(`Destino registrado: ${m.name}${m.lot ? ` (lote ${m.lot})` : ''} pasa al archivo.`);
     location.hash = `#${archiveStore(store).route}`;
@@ -896,7 +901,7 @@ Object.assign(FORMS, {
     if (!DISPOSALS[d.method]) throw new InputError('Indica si se ha devuelto al proveedor o se ha eliminado.');
     if (!isDay(d.date)) throw new InputError('Indica la fecha.');
     const left = m.quantity;
-    m.closure = { reason: 'caducada', method: d.method, date: d.date, detail: str(d.detail).slice(0, 200), by: state.profile.name, left };
+    m.closure = { reason: 'caducada', method: d.method, date: d.date, detail: str(d.detail).slice(0, 200), by: readSigner(form, 'by'), left };
     m.quantity = 0;
     await save(store, m, `eliminacion_caducada_${archiveStore(store).audit}`, `${m.name}${m.lot ? ` / ${m.lot}` : ''}: ${fmtNum(left)} ${unitOf(store, m)}, ${lc(DISPOSALS[d.method])} el ${fmtDay(d.date)}`);
     toast('Eliminación registrada.');
@@ -911,7 +916,7 @@ Object.assign(FORMS, {
     if (qty > p.quantity) throw new InputError(`Solo quedan ${fmtNum(p.quantity)} unidades en stock.`);
     if (!PACK_ELIMINATION[d.reason]) throw new InputError('Indica el motivo.');
     if (!isDay(d.date)) throw new InputError('Indica la fecha.');
-    p.eliminations = [...(Array.isArray(p.eliminations) ? p.eliminations : []), { date: d.date, qty, reason: d.reason, by: state.profile.name }];
+    p.eliminations = [...(Array.isArray(p.eliminations) ? p.eliminations : []), { date: d.date, qty, reason: d.reason, by: readSigner(form, 'by') }];
     p.quantity -= qty;
     await save('packaging', p, 'eliminacion_acondicionamiento', `${p.name}${p.lot ? ` / ${p.lot}` : ''}: ${qty} uds. por ${PACK_ELIMINATION[d.reason]} (quedan ${p.quantity})`);
     toast('Eliminación registrada.');
@@ -1024,7 +1029,7 @@ async function viewPackagingForm(id) {
     <fieldset class="group"><legend>Inspección en la recepción</legend>
       ${Object.entries(PACK_CHECKS).map(([k, label]) => checkbox(`insp_${k}`, esc(label), Boolean(v.inspection && v.inspection[k]))).join('')}
       <div class="grid2">
-        ${field('Realizada por', text('insp_by', `value="${esc((v.inspection && v.inspection.by) ?? state.profile.name ?? '')}" maxlength="120"`))}
+        ${signerField('insp_by', 'Realizada por', v.inspection ? v.inspection.by : undefined, { other: true })}
         ${field('Fecha', dateInput('insp_date', (v.inspection && v.inspection.date) || v.received_date || todayIso()))}
       </div>
       <p class="hint">Si algo no es correcto, no lo aceptes: devuélvelo al proveedor.</p>
@@ -1058,9 +1063,10 @@ Object.assign(FORMS, {
       expiry: isDay(d.expiry) ? d.expiry : null, storage: str(d.storage).slice(0, 200), observations: str(d.observations).slice(0, 2000),
       inspection: {
         ...Object.fromEntries(Object.keys(PACK_CHECKS).map((k) => [k, d[`insp_${k}`] === 'on'])),
-        by: str(d.insp_by).slice(0, 120), date: isDay(d.insp_date) ? d.insp_date : null,
+        by: readSigner(form, 'insp_by', prev && prev.inspection && prev.inspection.by, { other: true, required: false }), date: isDay(d.insp_date) ? d.insp_date : null,
       },
     };
+    if (!prev && rec.status === 'aceptado') rec.decision_by = isSigner(rec.inspection.by) ? rec.inspection.by : state.profile.name;
     if (!prev && rec.status === 'aceptado' && !inspectionDone(rec.inspection)) {
       throw new InputError('Para registrarlo como aceptado, marca las tres comprobaciones de la inspección en la recepción, o regístralo en cuarentena.');
     }
@@ -1071,7 +1077,7 @@ Object.assign(FORMS, {
 });
 
 STATUS_CHECKS.packaging = async (p, status) => {
-  if (status === 'rechazado') return { title: 'Rechazar material', message: `Se registrará el rechazo de ${p.name} con fecha de hoy y a tu nombre. Debe devolverse al proveedor.`, confirmLabel: 'Rechazar', danger: true };
+  if (status === 'rechazado') return { title: 'Rechazar material', message: `Se registrará el rechazo de ${p.name} con fecha de hoy. Debe devolverse al proveedor.`, confirmLabel: 'Rechazar', danger: true };
   if (status !== 'aceptado') return null;
   const missing = [];
   if (!p.internal_no) missing.push('el nº de registro interno');

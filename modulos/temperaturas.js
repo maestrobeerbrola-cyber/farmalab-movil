@@ -90,6 +90,7 @@ function readingForm(point, last) {
       ${field('Mínima', `<div class="withunit"><input type="text" inputmode="decimal" autocomplete="off" name="min" maxlength="6"><span>ºC</span></div>`)}
     </div>
     ${field('Observaciones', text('note', 'maxlength="200" placeholder="Opcional"'))}
+    ${signerField('by', 'Firma')}
     <button class="btn block" type="submit">Registrar lectura</button>
   </form>`;
 }
@@ -150,7 +151,7 @@ async function viewTempReading(id) {
         ['Fecha y hora', `${fmtDay(r.date)} ${esc(r.time || '')}`],
         ['Lectura', esc(describeReading(r))],
         ['Rango', esc(readingRange(r))],
-        ['Registrada por', esc(r.by || '—')],
+        ['Firma', esc(r.by || '—')],
         r.edited_by ? ['Corregida por', esc(r.edited_by)] : null,
         inc ? ['Incidencia', `<a href="#temperaturas--incidencia--${esc(inc.uuid)}">${esc(inc.code)}</a> ${pill('temp_incident', inc.status)}`] : null,
       ])}
@@ -170,6 +171,7 @@ async function viewTempReading(id) {
         ${field('Mínima', `<div class="withunit"><input type="text" inputmode="decimal" autocomplete="off" name="min" maxlength="6" value="${esc(isNum(r.min) ? fmtT(r.min) : '')}"><span>ºC</span></div>`)}
       </div>
       ${field('Observaciones', text('note', `maxlength="200" value="${esc(r.note || '')}"`))}
+      ${signerField('by', 'Firma', r.by || '')}
       <button class="btn block" type="submit">Guardar la corrección</button>
       <p class="hint">La corrección queda en el registro de actividad con los valores anteriores.</p>
     </form></section>`;
@@ -242,7 +244,7 @@ async function viewTempIncident(id, fromReading) {
         ${field('Medida correctora / preventiva', `<textarea name="measures" maxlength="3000">${esc(v.measures || '')}</textarea>`)}
         <div class="grid2">
           ${field('Fecha', dateInput('decision_date', v.decision_date))}
-          ${field('Firma (farmacéutico)', text('decision_by', `value="${esc(v.decision_by || state.profile.name || '')}" maxlength="120"`))}
+          ${signerField('decision_by', 'Firma (farmacéutico)', v.decision_by || '')}
         </div>
       </fieldset>
       <button class="btn secondary block" type="submit" name="intent" value="save">${id ? 'Guardar cambios' : 'Guardar la incidencia'}</button>
@@ -582,7 +584,8 @@ Object.assign(FORMS, {
     if (isNum(min) && min > actual) throw new InputError('La mínima no puede ser mayor que la temperatura actual.');
     const keepRange = prev && prev.point_id === point.id;
     const rec = {
-      ...(prev || { uuid: newId(), by: state.profile.name }),
+      ...(prev || { uuid: newId() }),
+      by: readSigner(form, 'by', prev && prev.by),
       point_id: point.id, point_name: point.name, kind: point.kind,
       range_min: keepRange ? prev.range_min : point.min, range_max: keepRange ? prev.range_max : point.max,
       date: d.date, time: str(d.time), actual, max, min, note: str(d.note).slice(0, 200),
@@ -627,7 +630,7 @@ Object.assign(FORMS, {
       temp_reached: str(d.temp_reached).slice(0, 160), hours, products: str(d.products).slice(0, 3000),
       causes: str(d.causes).slice(0, 3000), evaluation: str(d.evaluation).slice(0, 3000),
       decision: TEMP_DECISIONS[d.decision] ? d.decision : '', measures: str(d.measures).slice(0, 3000),
-      decision_date: isDay(d.decision_date) ? d.decision_date : null, decision_by: str(d.decision_by).slice(0, 120),
+      decision_date: isDay(d.decision_date) ? d.decision_date : null, decision_by: readSigner(form, 'decision_by', prev && prev.decision_by, { required: false }),
     };
     if (!prev) {
       const year = Number(rec.detected_date.slice(0, 4));

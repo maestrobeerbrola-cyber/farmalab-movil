@@ -167,6 +167,22 @@ const qtyShort = (p) => (prodCount(p) > 1 ? `${prodCount(p)} × ${fmtNum(eachAmo
 const splitText = (p) => (prodCount(p) > 1 ? `${prodCount(p)} fórmulas de ${fmtNum(eachAmount(p))} ${p.unit}` : '');
 /** «90 g (3 fórmulas de 30 g)»: una cantidad de la elaboración; el reparto solo si es el total. */
 const amountText = (p, amount) => `${fmtNum(amount)} ${p.unit}${prodCount(p) > 1 && round6(amount) === round6(p.target_amount) ? ` (${splitText(p)})` : ''}`;
+/** Farmacéuticos de la elaboración guardados como texto («Ana García López (nº col. 1), Luis Pérez»). */
+function staffNames(textValue) {
+  let rest = str(textValue);
+  if (!rest) return [];
+  const found = signers().filter((sg) => rest.includes(sg));
+  found.forEach((sg) => { rest = rest.split(sg).join(','); });   // lo que no es de ningún farmacéutico de la lista queda aparte
+  return [...found, ...rest.split(/[,;]/).map((x) => x.trim()).filter(Boolean)];
+}
+/** Personal elaborador: una casilla por farmacéutico dado de alta (y las firmas anteriores que ya no lo están). */
+function staffBoxes(p) {
+  const saved = staffNames(p.staff_pharmacists ?? p.operator);
+  const names = [...new Set([...signers(), ...saved])];
+  return `<fieldset class="group staff-group" data-staff><legend>Farmacéutico/s</legend><div class="checks">
+    ${names.map((n) => checkbox('staff_pharmacist', esc(n), saved.includes(n), `value="${esc(n)}"`)).join('')}
+  </div></fieldset>`;
+}
 /** Precio de cada fórmula y el de todas: « cada una · 3 fórmulas: 36,90 €». */
 const eachPrice = (p, price) => (prodCount(p) > 1 && isNum(price) ? ` cada una · ${prodCount(p)} fórmulas: <strong>${money(round2(price * prodCount(p)))}</strong>` : '');
 /** «60 ml»: cantidad de una elaboración (las de la v0.3.30 con densidad muestran también su equivalencia). */
@@ -203,6 +219,7 @@ async function viewProductionNew(preselect) {
     </div>
     <p class="hint" data-unit-hint></p>
     ${field('Código de registro', text('record_code', `value="${esc(code)}" required maxlength="80"`), 'Identifica la elaboración hasta que se le asigne el lote. No puede repetirse.')}
+    ${signerField('operator', 'Farmacéutico que elabora', undefined, { hint: 'Puedes añadir más farmacéuticos en la guía, en «Personal elaborador».' })}
     ${field('Observaciones', '<textarea name="notes" maxlength="2000"></textarea>')}
     <section><h2>Cantidades teóricas</h2><div id="preview"></div>
     <p class="hint">Cada componente mantiene su porcentaje en la fórmula aprobada, aplicado al peso o volumen total. No contempla mermas ni sobrellenado: usa la calculadora si lo necesitas.</p></section>
@@ -419,7 +436,7 @@ async function viewProduction(id) {
       ${field('Descripción o incidencias del procedimiento', `<textarea name="method_notes" maxlength="4000">${esc(p.method_notes || '')}</textarea>`)}
     </section>
     <section><h2>Personal elaborador</h2><div class="panel form">
-      ${field('Farmacéutico/s', text('staff_pharmacists', `value="${esc(p.staff_pharmacists ?? p.operator ?? '')}" maxlength="200"`))}
+      ${staffBoxes(p)}
       ${field('Auxiliares (nombre y apellidos)', text('staff_assistants', `value="${esc(p.staff_assistants || '')}" maxlength="200"`), 'Separados por comas. Aparecen en la ficha de registro.')}
     </div></section>
     <section><h2>Utillaje utilizado</h2><div class="panel checks" data-equipment>
@@ -430,7 +447,7 @@ async function viewProduction(id) {
       <div data-rows="qc">${tests.map((t) => qcRow(t)).join('')}</div>
       <button type="button" class="btn secondary small" data-act="addRow" data-kind="qc">${ICON.plus}Añadir prueba</button>
       <div class="grid2">
-        ${field('Realizado por', text('qc_by', `value="${esc(qc.by || '')}" maxlength="120"`))}
+        ${signerField('qc_by', 'Realizado por', qc.by || '', { other: true })}
         ${field('Aparataje', text('qc_apparatus', `value="${esc(qc.apparatus || '')}" maxlength="200"`))}
       </div>
       ${field('Reactivos y su lote', text('qc_reagents', `value="${esc(qc.reagents || '')}" maxlength="200"`))}
@@ -445,7 +462,8 @@ async function viewProduction(id) {
     ${p.status !== 'en_proceso' ? `<section><h2>Decisión del farmacéutico</h2><div class="panel">
       ${p.status === 'rechazada'
         ? `<p class="bad">Rechazada el ${fmtDay(p.decision_date)} por ${esc(p.decision_by)}.</p>`
-        : checkbox('decision', `Acepto el preparado${p.decision === 'aceptada' && p.decision_date ? ` (aceptado el ${fmtDay(p.decision_date)} por ${esc(p.decision_by)})` : ''}`, p.decision === 'aceptada')}
+        : `${checkbox('decision', `Acepto el preparado${p.decision === 'aceptada' && p.decision_date ? ` (aceptado el ${fmtDay(p.decision_date)} por ${esc(p.decision_by)})` : ''}`, p.decision === 'aceptada')}
+        ${signerField('decision_by', 'Firma la decisión', p.decision === 'aceptada' ? p.decision_by : undefined)}`}
     </div></section>` : ''}
     ${['elaborada', 'dispensada'].includes(p.status) ? `<section><h2>Dispensación</h2><div class="panel form">
       <div class="grid2">
@@ -565,21 +583,25 @@ function readGuide(form, rec) {
     });
   }
   rec.method_notes = str(el.method_notes.value).slice(0, 4000);
-  if (el.staff_pharmacists) {
-    rec.staff_pharmacists = str(el.staff_pharmacists.value).slice(0, 200);
+  if ($('[data-staff]', form)) {
+    const before = staffNames(rec.staff_pharmacists ?? rec.operator);
+    const chosen = [...new Set(all.getAll('staff_pharmacist').map((x) => str(x)).filter(Boolean))];
+    if (chosen.some((x) => !isSigner(x) && !before.includes(x))) throw new InputError('Elige los farmacéuticos de la lista.');
+    rec.staff_pharmacists = chosen.join(', ').slice(0, 400);
     rec.staff_assistants = str(el.staff_assistants.value).slice(0, 200);
   }
   rec.equipment = [...all.getAll('equipment'), ...str(el.equipment_other.value).split(',').map((x) => x.trim()).filter(Boolean)].map((x) => x.slice(0, 120));
   const tests = all.getAll('qc_test'); const results = all.getAll('qc_result'); const oks = all.getAll('qc_ok');
   rec.qc = {
     tests: tests.map((t, i) => ({ test: str(t).slice(0, 120), result: str(results[i]).slice(0, 160), ok: oks[i] === 'si' ? true : oks[i] === 'no' ? false : null })).filter((t) => t.test || t.result),
-    by: str(el.qc_by.value).slice(0, 120), apparatus: str(el.qc_apparatus.value).slice(0, 200), reagents: str(el.qc_reagents.value).slice(0, 200),
+    by: readSigner(form, 'qc_by', rec.qc && rec.qc.by, { other: true, required: false }), apparatus: str(el.qc_apparatus.value).slice(0, 200), reagents: str(el.qc_reagents.value).slice(0, 200),
   };
   rec.elaborated_date = isDay(el.elaborated_date.value) ? el.elaborated_date.value : rec.elaborated_date || null;
   rec.expiry_date = isDay(el.expiry_date.value) ? el.expiry_date.value : null;
   rec.storage = str(el.storage.value).slice(0, 160);
   if (el.decision && rec.status !== 'rechazada') {
-    if (el.decision.checked && rec.decision !== 'aceptada') { rec.decision = 'aceptada'; rec.decision_date = todayIso(); rec.decision_by = state.profile.name; }
+    if (el.decision.checked && rec.decision !== 'aceptada') { rec.decision = 'aceptada'; rec.decision_date = todayIso(); rec.decision_by = readSigner(form, 'decision_by', null, { label: 'quién firma la decisión' }); }
+    else if (el.decision.checked && el.decision_by && str(el.decision_by.value) !== str(rec.decision_by)) rec.decision_by = readSigner(form, 'decision_by', rec.decision_by, { label: 'quién firma la decisión' });
     if (!el.decision.checked && rec.decision === 'aceptada') { rec.decision = null; rec.decision_date = null; rec.decision_by = null; }
   }
   if (el.recetario_no) {
@@ -637,7 +659,7 @@ Object.assign(FORMS, {
       formula_uuid: f.uuid, formula_code: f.code, formula_name: f.name, formula_version: f.version, formula_type: f.type || 'fm',
       form: f.form || '', route: f.route || '', storage: f.storage || '', validity_days: isNum(f.validity_days) ? f.validity_days : null,
       pnt_refs: pnts.map((p) => ({ uuid: p.uuid, code: p.code, title: p.title, version: p.version })), cn,
-      target_amount: target, unit_amount: each, count, unit, operator: state.profile.name, notes: str(d.notes),
+      target_amount: target, unit_amount: each, count, unit, operator: readSigner(form, 'operator', null, { label: 'el farmacéutico que elabora' }), notes: str(d.notes),
       weighings: (f.components || []).map((c) => ({
         uuid: newId(), ingredient: c.ingredient, role: c.role || 'excipiente', edo: isEdo(c), theoretical: round6(c.amount * factor), actual: null, unit: c.unit, material_lot: '',
       })),
@@ -764,14 +786,14 @@ Object.assign(ACTIONS, {
   rejectProduction: async (el) => {
     const rec = await getOne('production', el.dataset.id);
     if (!rec || rec.status !== 'elaborada') return;
-    const ok = await ask({ title: 'Rechazar el preparado', message: `Se registrará el rechazo de ${rec.lot || rec.record_code} con fecha de hoy y a tu nombre. No se podrá dispensar y pasará al apartado «Rechazadas». El stock consumido no se repone.`, confirmLabel: 'Rechazar', danger: true });
+    const ok = await ask({ title: 'Rechazar el preparado', message: `Se registrará el rechazo de ${rec.lot || rec.record_code} con fecha de hoy. No se podrá dispensar y pasará al apartado «Rechazadas». El stock consumido no se repone.`, confirmLabel: 'Rechazar', danger: true, signer: true });
     if (!ok) return;
     rec.status = 'rechazada';
     rec.status_changed_at = nowIso();
     rec.decision = 'rechazada';
     rec.decision_date = todayIso();
-    rec.decision_by = state.profile.name;
-    await save('production', rec, 'rechazar_elaboracion', rec.lot || rec.record_code);
+    rec.decision_by = ok;
+    await save('production', rec, 'rechazar_elaboracion', `${rec.lot || rec.record_code}${ok !== state.profile.name ? ` (firma ${ok})` : ''}`);
     toast('Preparado rechazado. Se guarda en «Rechazadas» y sale de la lista de Elaborar.');
     await route();
   },
@@ -1027,7 +1049,8 @@ NEEDED.guide = {
       out.push(chosen.length ? [chosen, true] : [[packs[0], ...incl].filter(Boolean), false]);
     }
     if (f.dataset.pnts === '0') out.push('method_notes');
-    out.push('staff_pharmacists');
+    const staff = $('[data-staff]', f);
+    if (staff) out.push([staff, $$('input[name="staff_pharmacist"]', f).some(isFilled)]);
     const eq = $('[data-equipment]', f);
     if (eq) out.push([eq, $$('input[name="equipment"]', f).some(isFilled) || isFilled(f.elements.equipment_other)]);
     const rows = $$('[data-rows="qc"] [data-comp]', f);

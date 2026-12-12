@@ -201,6 +201,7 @@ async function viewBalanceForm(id) {
         ${field('Empresa', text('ext_company', 'maxlength="80"'))}
         ${field('Nº de certificado', text('ext_certificate', 'maxlength="60"'))}
       </div>
+      ${signerField('ext_by', 'Firma')}
     </fieldset>`}
     ${field('Observaciones', `<textarea name="notes" maxlength="1000">${esc(v.notes || '')}</textarea>`)}
     ${b ? checkbox('retired', 'Dada de baja (ya no se usa). Su ficha y su registro se conservan.', b.active === false) : ''}
@@ -288,7 +289,7 @@ async function viewBalanceCheckForm(balanceId, kind) {
     <form class="form" data-form="balanceCheck" data-balance="${esc(b.uuid)}" data-kind="${kind}" data-years="${esc(String(b.ext_years || BAL_DEFAULT_EXT_YEARS))}" novalidate>
       ${formMsg()}
       ${checkFields(b, kind, {})}
-      <p class="hint">Firma: ${esc(state.profile.name)}.</p>
+      ${signerField('by', 'Firma')}
       <button class="btn block" type="submit">Registrar la calibración</button>
     </form>`;
 }
@@ -310,7 +311,7 @@ async function viewBalanceCheck(id) {
         c.measures ? ['Medida tomada', esc(c.measures)] : null,
         weightsText(c) ? ['Comprobación con pesas', `${esc(weightsText(c))}${isNum(c.tol_mg) ? ` · admitido ± ${esc(c.tol_mg.toLocaleString('es-ES'))} mg` : ''}`] : null,
         c.note ? ['Observaciones', esc(c.note)] : null,
-        ['Registrada por', esc(c.by || '—')],
+        ['Firma', esc(c.by || '—')],
         c.edited_by ? ['Corregida por', esc(c.edited_by)] : null,
       ])}
     </div>
@@ -318,6 +319,7 @@ async function viewBalanceCheck(id) {
     <form class="form" data-form="balanceCheck" data-id="${esc(c.uuid)}" data-balance="${esc(c.balance_uuid)}" data-kind="${esc(c.kind)}" data-years="${esc(String(b.ext_years || BAL_DEFAULT_EXT_YEARS))}" novalidate>
       ${formMsg()}
       ${checkFields(b, c.kind, c)}
+      ${signerField('by', 'Firma', c.by || '')}
       <button class="btn block" type="submit">Guardar la corrección</button>
       <p class="hint">La corrección queda en el registro de actividad con los valores anteriores.</p>
     </form></section>`;
@@ -438,7 +440,7 @@ Object.assign(FORMS, {
       if (d.ext_date > todayIso()) throw new InputError('La fecha de la calibración externa no puede ser posterior a hoy.');
       if (str(d.ext_next) && (!isDay(d.ext_next) || d.ext_next <= d.ext_date)) throw new InputError('La próxima calibración externa tiene que ser posterior a la última.');
       entries.push(['balance_check', {
-        uuid: newId(), balance_uuid: rec.uuid, balance_name: rec.name, kind: 'externa', date: d.ext_date, time: '', by: state.profile.name,
+        uuid: newId(), balance_uuid: rec.uuid, balance_name: rec.name, kind: 'externa', date: d.ext_date, time: '', by: readSigner(form, 'ext_by'),
         company: str(d.ext_company).slice(0, 80), certificate: str(d.ext_certificate).slice(0, 60),
         next_due: isDay(d.ext_next) ? d.ext_next : addYears(d.ext_date, Math.round(rec.ext_years)), result: 'conforme', note: '',
       }]);
@@ -461,7 +463,8 @@ Object.assign(FORMS, {
     if (d.date > todayIso()) throw new InputError('La fecha no puede ser posterior a hoy.');
     if (!BAL_RESULTS[d.result]) throw new InputError('Indica el resultado: conforme o no conforme.');
     const rec = {
-      ...(prev || { uuid: newId(), by: state.profile.name }),
+      ...(prev || { uuid: newId() }),
+      by: readSigner(form, 'by', prev && prev.by),
       balance_uuid: b ? b.uuid : prev.balance_uuid, balance_name: b ? b.name : prev.balance_name, kind, date: d.date, result: d.result,
       note: str(d.note).slice(0, kind === 'externa' ? 1000 : 200),
     };

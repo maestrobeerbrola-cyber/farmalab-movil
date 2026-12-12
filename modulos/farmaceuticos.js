@@ -42,7 +42,7 @@ async function viewPharmacists() {
     const miss = missingOf(p);
     return `<li><a class="row" href="#farmaceuticos--${esc(p.uuid)}"><div class="row-main"><strong>${esc(fullName(p))}</strong><span class="sub">${str(p.colegiado) ? `<span>Nº col. ${esc(p.colegiado)}</span>` : ''}${miss.length ? `<span class="warn">${esc(missingText(miss))}</span>` : ''}${p.uuid === me ? '<span>Tú</span>' : ''}${p.admin ? '<span>Gestiona farmacéuticos</span>' : ''}${dups.has(p.uuid) ? `<span>Creada ${createdWhere(p)}${isDay(String(p.created_at || '').slice(0, 10)) ? ` el ${fmtDay(String(p.created_at).slice(0, 10))}` : ''}</span>` : ''}</span></div>${p.active === false ? '<span class="pill gray">De baja</span>' : dups.has(p.uuid) ? '<span class="pill amber">Repetida</span>' : ''}</a></li>`;
   };
-  return `<p class="hint intro">Cada farmacéutico entra con su PIN y los registros quedan firmados con su nombre, apellidos y nº de colegiado.</p>
+  return `<p class="hint intro">Cada farmacéutico entra con su PIN. En los registros, la firma se elige entre los farmacéuticos de esta lista (por defecto, quien ha entrado) y lleva su nombre, apellidos y nº de colegiado.</p>
     ${dups.size ? `<p class="msg warn">Hay fichas repetidas (de otro equipo o creadas dos veces). ${isAdmin() ? 'Abre la que sobre y elimínala: esa persona entrará después con el PIN de la que queda.' : 'Quien gestiona farmacéuticos puede eliminar la que sobre.'}</p>` : ''}
     <ul class="list">${all.map(row).join('')}</ul>
     ${isAdmin() ? fab('#farmaceuticos--nuevo', 'Añadir farmacéutico') : '<p class="hint">Solo quien gestiona farmacéuticos puede añadir más.</p>'}`;

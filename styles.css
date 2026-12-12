@@ -595,3 +595,7 @@ details.history[open] > summary { border-bottom: 1px solid var(--line); border-r
 details.history .history-body { padding: 12px; }
 details.history .history-body > .list:last-child, details.history .history-body > p:last-child { margin-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { details.history .sum-act { transition: none; } }
+
+/* Firma: «Otra persona» abre una casilla para escribir el nombre */
+input[data-signer-other] { margin-top: 8px; }
+select[data-signer] { text-overflow: ellipsis; }
