@@ -686,6 +686,8 @@ function packObservation(p, used = []) {
   const insp = p.inspection || {};
   if (inspectionDone(insp)) parts.push(`Inspección en la recepción correcta (albarán, material y envases)${insp.date ? ` el ${fmtDay(insp.date)}` : ''}${insp.by ? ` por ${insp.by}` : ''}`);
   else parts.push('Inspección en la recepción no registrada');
+  const ref = p.replaces && p.replaces_ref;
+  if (ref) parts.push(`Reposición del lote ${ref.lot || 'anterior'}${ref.internal_no ? ` (${ref.internal_no})` : ''}`);
   if (p.status === 'rechazado') {
     const d = p.disposal;
     parts.push(d && DISPOSALS[d.method] ? `${DISPOSALS[d.method]} el ${fmtDay(d.date)}${d.detail ? ` (${d.detail})` : ''}${d.by ? ` por ${d.by}` : ''}` : 'Devolución al proveedor pendiente de registrar');

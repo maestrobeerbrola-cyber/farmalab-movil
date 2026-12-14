@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.45 (prototipo)
+# FARMA·LAB móvil v0.3.46 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,12 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.46
+- **Reposición del material de acondicionamiento con un lote nuevo.** Al retirar un lote de acondicionamiento, la casilla «Registrar ahora la reposición con un lote nuevo» (marcada de entrada) lleva al alta del lote que lo sustituye, con la identificación, la capacidad, el proveedor, la conservación y el stock mínimo copiados del retirado. El lote, la recepción, la caducidad y la inspección son del nuevo, y las unidades recibidas vienen con las del lote anterior para cambiarlas si ahora llegan otras. Tiene su propio nº de registro interno (AC-…) y no puede repetir el lote del retirado.
+- La reposición se puede registrar también más tarde: la ficha de un lote retirado tiene la sección «Reposición», con el botón o con el lote que lo sustituye. El lote nuevo enlaza al retirado («Reposición de») y lo anota en las observaciones de su registro en PDF.
+- **Retirar por defecto**, nueva opción del acondicionamiento junto a agotado y caducado: qué defecto tiene, destino (devolución al proveedor o eliminación), detalle, fecha y firma. Sale al archivo como «Defectuoso» y se puede anular.
+- «Retirar por agotado» desde el aviso de sin existencias lleva a la ficha del lote, donde se registra la reposición.
 
 ## Novedades de la v0.3.45
 - **Retirada del lote** en la ficha de cada materia prima (y de cada material de acondicionamiento): «¿Por qué se retira?» **Por agotada** (se ha acabado el producto; el stock pasa a 0) o **Por caducada** (con su destino: devolución al proveedor o eliminación, y detalle), con fecha y firma. Sustituye a «Marcar como terminada», que estaba dentro de Stock, y al formulario que solo salía cuando el lote ya había caducado.
