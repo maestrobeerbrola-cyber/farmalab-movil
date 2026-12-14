@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.46 (prototipo)
+# FARMA·LAB móvil v0.3.47 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,11 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.47
+- **Eliminar fichas del material de acondicionamiento**, como ya se podía con las materias primas: para fichas repetidas o registradas por error. A diferencia de la retirada, no pasa al archivo: deja de salir en las listas, el archivo, el stock, los avisos, las etiquetas de estado, la guía de elaboración y el registro en PDF, y su nº de registro interno queda libre. Va a la papelera (Ajustes → Papelera), desde donde se restaura o se borra del todo con sus documentos.
+- El botón **«Eliminar la ficha»** está ahora junto a «Editar ficha», arriba de la ficha, en las materias primas y en el acondicionamiento (antes, en las materias primas, estaba al final).
+- Una ficha que ha usado alguna elaboración no se puede eliminar, porque su registro debe conservarse: el botón lo explica y propone retirarla por agotada.
 
 ## Novedades de la v0.3.46
 - **Reposición del material de acondicionamiento con un lote nuevo.** Al retirar un lote de acondicionamiento, la casilla «Registrar ahora la reposición con un lote nuevo» (marcada de entrada) lleva al alta del lote que lo sustituye, con la identificación, la capacidad, el proveedor, la conservación y el stock mínimo copiados del retirado. El lote, la recepción, la caducidad y la inspección son del nuevo, y las unidades recibidas vienen con las del lote anterior para cambiarlas si ahora llegan otras. Tiene su propio nº de registro interno (AC-…) y no puede repetir el lote del retirado.

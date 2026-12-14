@@ -6,7 +6,7 @@
  * sincronizarlo más adelante con la versión de PC.
  */
 
-const APP_VERSION = '0.3.46';
+const APP_VERSION = '0.3.47';
 const PREVIEW = document.documentElement.dataset.preview === '1'; // copia de prueba publicada en Claude
 const DB_NAME = 'farmalab-movil';
 const EXPORT_FORMAT = 'farmalab-datos';
@@ -356,12 +356,12 @@ const getAll = (s) => tx(s, 'readonly', (t) => t.objectStore(s).getAll());
  */
 const getLive = async (s) => (await getAll(s)).filter((r) => !r.deleted_at);
 /** Lo que se puede borrar del todo desde la papelera, con la acción que queda en la actividad. */
-const PURGEABLE = { production: 'borrado_definitivo_elaboracion', material: 'borrado_definitivo_materia_prima' };
-const DELETABLE = { formula: 'Fórmula', pnt: 'PNT', production: 'Elaboración', substance: 'Materia prima del índice', waste_visit: 'Visita de residuos', material: 'Ficha de materia prima' };
-const DELETED_WHAT = { formula: 'fórmula', pnt: 'PNT', production: 'elaboración', substance: 'materia prima del índice', waste_visit: 'visita de residuos', material: 'ficha de materia prima' };
-const DELETED_ROUTE = { formula: 'formulas', pnt: 'pnt', production: 'elaboraciones', substance: 'indicemp', waste_visit: 'residuos', material: 'materias' };
+const PURGEABLE = { production: 'borrado_definitivo_elaboracion', material: 'borrado_definitivo_materia_prima', packaging: 'borrado_definitivo_acondicionamiento' };
+const DELETABLE = { formula: 'Fórmula', pnt: 'PNT', production: 'Elaboración', substance: 'Materia prima del índice', waste_visit: 'Visita de residuos', material: 'Ficha de materia prima', packaging: 'Ficha de acondicionamiento' };
+const DELETED_WHAT = { formula: 'fórmula', pnt: 'PNT', production: 'elaboración', substance: 'materia prima del índice', waste_visit: 'visita de residuos', material: 'ficha de materia prima', packaging: 'ficha de acondicionamiento' };
+const DELETED_ROUTE = { formula: 'formulas', pnt: 'pnt', production: 'elaboraciones', substance: 'indicemp', waste_visit: 'residuos', material: 'materias', packaging: 'envases' };
 const delG = (store) => (store === 'pnt' ? 'o' : 'a');   // eliminado / eliminada
-const recordName = (store, r) => (store === 'pnt' ? `${r.code} ${r.title}` : store === 'production' ? `${r.record_code} ${r.formula_name}` : store === 'substance' ? `${r.number} ${r.name}` : store === 'waste_visit' ? `Visita del ${fmtDay(r.date)}${r.company ? ` (${r.company})` : ''}` : store === 'material' ? `${r.name}${r.lot ? ` · lote ${r.lot}` : ''}${r.internal_no ? ` (nº ${r.internal_no})` : ''}` : `${r.name}${r.version ? ` (versión ${r.version})` : ''}`);
+const recordName = (store, r) => (store === 'pnt' ? `${r.code} ${r.title}` : store === 'production' ? `${r.record_code} ${r.formula_name}` : store === 'substance' ? `${r.number} ${r.name}` : store === 'waste_visit' ? `Visita del ${fmtDay(r.date)}${r.company ? ` (${r.company})` : ''}` : store === 'material' ? `${r.name}${r.lot ? ` · lote ${r.lot}` : ''}${r.internal_no ? ` (nº ${r.internal_no})` : ''}` : store === 'packaging' ? `${r.name}${r.capacity ? ` ${r.capacity}` : ''}${r.lot ? ` · lote ${r.lot}` : ''}${r.internal_no ? ` (nº ${r.internal_no})` : ''}` : `${r.name}${r.version ? ` (versión ${r.version})` : ''}`);
 const getOne = (s, id) => tx(s, 'readonly', (t) => t.objectStore(s).get(id));
 const metaGet = (k) => tx('meta', 'readonly', (t) => t.objectStore('meta').get(k));
 const metaSet = (k, v) => tx('meta', 'readwrite', (t) => t.objectStore('meta').put(v, k));
@@ -1010,7 +1010,7 @@ async function backupStatus() {
 
 /** Avisos que la app calcula al abrirse: stock, caducidades, cuarentenas, elaboraciones paradas y fichas incompletas. */
 async function computeAlerts() {
-  const [mats, packs, prods] = await Promise.all([getLive('material'), getAll('packaging'), getLive('production')]);
+  const [mats, packs, prods] = await Promise.all([getLive('material'), getLive('packaging'), getLive('production')]);
   const out = [];
   for (const g of stockGroups(mats, 'material')) {
     if (g.low) out.push({ tone: 'red', kind: 'Stock bajo', title: g.name, text: `${g.total > 0 ? `Quedan ${fmtNum(round6(g.total))} ${g.unit}` : 'Sin existencias en uso'} (mínimo ${fmtNum(g.min)} ${g.unit})${g.active ? '. Principio activo' : ''}`, href: `#materias--${g.sample}` });
@@ -1604,7 +1604,7 @@ const ACTIONS = {
     toast(`${DELETABLE[store]} restaurad${delG(store)}.`);
     await route();
   },
-  // Solo para elaboraciones en la papelera: borrado definitivo, con su receta y sus documentos (como el de conservación).
+  // Elaboraciones y fichas del almacén en la papelera (PURGEABLE): borrado definitivo, con su receta y sus documentos (como el de conservación).
   purgeRecord: async (el) => {
     const { store, id } = el.dataset;
     if (!PURGEABLE[store]) return;
@@ -1628,7 +1628,7 @@ const ACTIONS = {
       t.objectStore('meta').put(stamp, 'lastChange');
     });
     AFTER_SAVE.forEach((fn) => { try { fn(); } catch (err) { console.error(err); } });   // p. ej., enviarlo al otro equipo
-    toast('Elaboración borrada del todo.');
+    toast(`${DELETABLE[store]} borrad${delG(store)} del todo.`);
     await route();
   },
   downloadDoc: async (el) => {

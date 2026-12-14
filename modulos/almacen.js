@@ -224,7 +224,7 @@ async function viewMaterial(id) {
       retFact,
     ])}
     ${totalLine}
-    <div class="actions spaced"><a class="btn secondary small" href="#materias--${esc(m.uuid)}--editar">Editar ficha</a></div>
+    <div class="actions spaced"><a class="btn secondary small" href="#materias--${esc(m.uuid)}--editar">Editar ficha</a>${deleteButton('material', m)}</div>
   </div>
   <section><h2>Especificaciones (anexo III)</h2><div class="panel">${facts([
     ['Origen', SPEC_SOURCES[m.spec_source] ? `${esc(SPEC_SOURCES[m.spec_source])}${m.spec_source === 'rfe' && m.spec_monograph_no ? ` · monografía n.º ${esc(m.spec_monograph_no)}` : ''}${m.spec_source === 'otra' && m.spec_pharmacopoeia ? ` · ${esc(m.spec_pharmacopoeia)}` : ''}` : '<span class="warn">Sin indicar</span>'],
@@ -257,12 +257,16 @@ async function viewMaterial(id) {
     </div>
     <p class="hint">Se abren en el navegador; necesitan conexión.</p>
   </div></section>
-  ${used.length ? `<section><h2>Usado en</h2><ul class="list">${used.map((p) => `<li><a class="row" href="#elaboraciones--${esc(p.uuid)}"><div class="row-main"><strong>${esc(p.lot || p.record_code)}</strong><span class="sub"><span>${esc(p.formula_name)}</span></span></div>${pill('production', p.status)}</a></li>`).join('')}</ul></section>` : ''}
-  <section><h2>Eliminar</h2>${used.length
-    ? `<p class="hint">No se puede eliminar: la ${used.length === 1 ? 'usa una elaboración' : `usan ${used.length} elaboraciones`} y su registro debe conservarse. Si ya no queda, retírala por agotada.</p>`
-    : `<button class="btn danger-outline block" data-act="deleteRecord" data-store="material" data-id="${esc(m.uuid)}">Eliminar la ficha</button>
-      <p class="hint">Para fichas repetidas o registradas por error. Pasa a la papelera, desde donde se puede restaurar o borrar del todo.</p>`}</section>`;
+  ${used.length ? `<section><h2>Usado en</h2><ul class="list">${used.map((p) => `<li><a class="row" href="#elaboraciones--${esc(p.uuid)}"><div class="row-main"><strong>${esc(p.lot || p.record_code)}</strong><span class="sub"><span>${esc(p.formula_name)}</span></span></div>${pill('production', p.status)}</a></li>`).join('')}</ul></section>` : ''}`;
 }
+/**
+ * Eliminar la ficha (v0.3.44 materias primas; v0.3.47 también acondicionamiento, y el botón pasa junto a «Editar ficha»):
+ * para fichas repetidas o registradas por error. No se retira ni se archiva: va a la papelera y deja de salir en
+ * listas, archivo, stock, avisos y registros en PDF; desde la papelera se restaura o se borra del todo. Si la ha
+ * usado alguna elaboración no se puede (su registro debe conservarse) y el botón lo explica.
+ */
+const deleteButton = (store, r) => `<button class="btn danger-outline small" type="button" data-act="deleteRecord" data-store="${store}" data-id="${esc(r.uuid)}">Eliminar la ficha</button>`;
+const DELETE_GONE = 'No quedará en las listas, el archivo, el stock, los avisos ni el registro en PDF. Desde la papelera se puede restaurar o borrar del todo.';
 
 /** Elaboraciones (no eliminadas) que han usado un lote de materia prima. */
 const productionsUsing = async (m) => (await getLive('production')).filter((p) => (p.weighings || []).some((w) => w.material_uuid === m.uuid || (w.material_lot && lc(w.material_lot) === lc(m.lot) && fold(w.ingredient) === fold(m.name)))
@@ -271,7 +275,7 @@ DELETE_CHECKS.material = async (m) => {
   const used = await productionsUsing(m);
   if (used.length) return { block: `${m.name} (lote ${m.lot || '—'}) se ha usado en ${used.length === 1 ? 'la elaboración' : 'las elaboraciones'} ${used.slice(0, 3).map((p) => p.lot || p.record_code).join(', ')}${used.length > 3 ? '…' : ''}: su registro debe conservarse. Si ya no queda, retírala por agotada.` };
   const docs = await docsOf(m.uuid);
-  return { message: `Deja de contar en el stock y en las listas.${docs.length ? ` Sus documentos (${docs.length}) se quedan con ella en la papelera.` : ''}${m.internal_no ? ` Su nº ${m.internal_no} queda libre.` : ''}` };
+  return { message: `${DELETE_GONE}${docs.length ? ` Sus documentos (${docs.length}) se quedan con ella en la papelera.` : ''}${m.internal_no ? ` Su nº ${m.internal_no} queda libre.` : ''}` };
 };
 RESTORE_CHECKS.material = async (m) => {
   if (!m.internal_no) return null;
@@ -282,6 +286,9 @@ Object.assign(ACTION_LABELS, {
   eliminar_material: 'Ficha de materia prima eliminada',
   restaurar_material: 'Ficha de materia prima restaurada',
   borrado_definitivo_materia_prima: 'Ficha de materia prima borrada del todo',
+  eliminar_packaging: 'Ficha de acondicionamiento eliminada',
+  restaurar_packaging: 'Ficha de acondicionamiento restaurada',
+  borrado_definitivo_acondicionamiento: 'Ficha de acondicionamiento borrada del todo',
 });
 
 /** Ensayos del control de conformidad de un lote (PN/L/PG/005/00, apartado 4.2). */
@@ -740,7 +747,7 @@ ALERT_SOURCES.push(async () => {
   const year = 365 * 864e5;
   const tagged = [
     ...(await getLive('material')).map((r) => ({ r, route: 'materias' })),
-    ...(await getAll('packaging')).map((r) => ({ r, route: 'envases' })),
+    ...(await getLive('packaging')).map((r) => ({ r, route: 'envases' })),
   ];
   const due = tagged.filter(({ r }) => {
     if (r.status !== 'aceptado' || !(r.quantity > 0) || lotArchived(r)) return false;
@@ -1040,7 +1047,7 @@ Object.assign(ACTION_LABELS, {
 
 // ------------------------------------------------------------------ Material de acondicionamiento
 async function viewPackagings() {
-  const all = (await getAll('packaging')).sort(byText('name'));
+  const all = (await getLive('packaging')).sort(byText('name'));
   const items = all.filter((p) => !lotArchived(p));
   const { pendingMsg, archiveLink, archived } = archiveLinks(all, 'packaging');
   const qty = (p) => (p.quantity > 0 ? `<span class="${stockClass(p)}">${fmtNum(p.quantity)} uds.</span>` : '<span class="warn">Sin existencias</span>');
@@ -1074,6 +1081,13 @@ async function restockSection(p, packs) {
 async function viewPackaging(id) {
   const p = await getOne('packaging', id);
   if (!p) return empty('Este material no existe.', '');
+  if (p.deleted_at) {
+    // en la papelera: solo sus datos principales y el botón para restaurarla
+    return `${deletedBanner('packaging', p)}
+      <div class="panel"><h2 class="big">${esc(p.name)}${p.capacity ? ` ${esc(p.capacity)}` : ''}</h2>
+        ${facts([['Nº registro interno', esc(p.internal_no || '—')], ['Lote', esc(p.lot || '—')], ['Proveedor', esc(p.supplier || '—')], ['Recepción', p.received_date ? fmtDay(p.received_date) : '—']])}
+      </div>`;
+  }
   const packs = await getLive('packaging');
   const prior = p.replaces ? packs.find((x) => x.uuid === p.replaces) : null;
   const used = (await getLive('production')).filter((x) => (x.packaging_used || []).some((u) => u.packaging_uuid === p.uuid));
@@ -1099,7 +1113,7 @@ async function viewPackaging(id) {
       retFact,
     ])}
     ${p.observations ? `<p class="pre spaced">${esc(p.observations)}</p>` : ''}
-    <div class="actions spaced"><a class="btn secondary small" href="#envases--${esc(p.uuid)}--editar">Editar ficha</a></div>
+    <div class="actions spaced"><a class="btn secondary small" href="#envases--${esc(p.uuid)}--editar">Editar ficha</a>${deleteButton('packaging', p)}</div>
   </div>
   ${reason ? `<section><h2>Registro</h2>
     <p><a class="btn block secondary" href="#fichaenv--${esc(p.uuid)}">${ICON.doc}Registro en PDF (${esc((await loadSettings()).fn.pack_code)})</a></p></section>`
@@ -1118,6 +1132,7 @@ async function viewPackaging(id) {
 async function viewPackagingForm(id, fromId) {
   const p = id ? await getOne('packaging', id) : null;
   if (id && !p) return empty('Este material no existe.', '');
+  if (p && p.deleted_at) return `${deletedBanner('packaging', p)}<p class="hint">Restáurala para poder editarla.</p>`;
   // Reposición: copia la identificación del lote retirado; lote, recepción, unidades e inspección son del nuevo.
   const from = !p && fromId ? await getOne('packaging', fromId) : null;
   if (from && !from.deleted_at) state.parent = `#envases--${from.uuid}`;
@@ -1170,6 +1185,7 @@ Object.assign(FORMS, {
   async packaging(form) {
     const d = formData(form);
     const prev = form.dataset.id ? await getOne('packaging', form.dataset.id) : null;
+    if (prev && prev.deleted_at) throw new InputError('Esta ficha está en la papelera: restáurala para poder editarla.');
     const name = str(d.name);
     if (!name) throw new InputError('Indica la identificación del envase.');
     const quantity = intOrNull(d.quantity, prev ? 'Stock actual' : 'Unidades recibidas');
@@ -1178,7 +1194,7 @@ Object.assign(FORMS, {
     if (kind === 'primario' && !str(d.lot)) throw new InputError('El acondicionamiento primario necesita el nº de lote.');
     let internal = str(d.internal_no);
     // PN/L/PG/006/00, 4.1 y 4.2: tras la inspección se registra con su nº de registro interno.
-    if (!prev && !internal) internal = nextInternalNo(await getAll('packaging'), 'AC-0001');
+    if (!prev && !internal) internal = nextInternalNo(await getLive('packaging'), 'AC-0001');
     await uniqueInternal('packaging', internal, prev && prev.uuid);
     const status = prev ? prev.status : (STATUS.packaging[d.status] ? d.status : 'aceptado');
     // Reposición: el lote nuevo no puede repetir el del retirado.
@@ -1208,6 +1224,17 @@ Object.assign(FORMS, {
   },
 });
 
+DELETE_CHECKS.packaging = async (p) => {
+  const used = (await getLive('production')).filter((x) => (x.packaging_used || []).some((u) => u.packaging_uuid === p.uuid));
+  if (used.length) return { block: `${p.name}${p.lot ? ` (lote ${p.lot})` : ''} se ha usado en ${used.length === 1 ? 'la elaboración' : 'las elaboraciones'} ${used.slice(0, 3).map((x) => x.lot || x.record_code).join(', ')}${used.length > 3 ? '…' : ''}: su registro debe conservarse. Si ya no queda, retíralo por agotado.` };
+  const docs = await docsOf(p.uuid);
+  return { message: `${DELETE_GONE}${docs.length ? ` Sus documentos (${docs.length}) se quedan con ella en la papelera.` : ''}${p.internal_no ? ` Su nº ${p.internal_no} queda libre.` : ''}` };
+};
+RESTORE_CHECKS.packaging = async (p) => {
+  if (!p.internal_no) return null;
+  const clash = (await getLive('packaging')).find((x) => x.uuid !== p.uuid && x.internal_no && lc(x.internal_no) === lc(p.internal_no));
+  return clash ? `El nº ${p.internal_no} ya es de otra ficha: ${clash.name}${clash.lot ? ` (lote ${clash.lot})` : ''}. Cambia el nº de esa ficha antes de restaurar esta.` : null;
+};
 STATUS_CHECKS.packaging = async (p, status) => {
   if (status === 'rechazado') return { title: 'Rechazar material', message: `Se registrará el rechazo de ${p.name} con fecha de hoy. Debe devolverse al proveedor.`, confirmLabel: 'Rechazar', danger: true };
   if (status !== 'aceptado') return null;

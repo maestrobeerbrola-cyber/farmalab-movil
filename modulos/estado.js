@@ -53,7 +53,7 @@ async function viewStatusLabels() {
   state.label = null;
   const rows = [
     ...(await getLive('material')).map((r) => ({ store: 'material', r })),
-    ...(await getAll('packaging')).map((r) => ({ store: 'packaging', r })),
+    ...(await getLive('packaging')).map((r) => ({ store: 'packaging', r })),
   ].filter(({ store, r }) => ((r.quantity ?? 0) > 0 || r.status === 'rechazado') && !lotArchived(r))
     .sort((a, b) => String(b.r.received_date || b.r.created_at || '').localeCompare(String(a.r.received_date || a.r.created_at || '')));
   const order = ['cuarentena', 'aceptado', 'rechazado', 'bloqueado'];

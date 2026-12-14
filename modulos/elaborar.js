@@ -355,7 +355,7 @@ async function viewProduction(id) {
   }
   const s = await loadSettings();
   state.materials = await getLive('material');
-  state.packs = (await getAll('packaging')).sort(byText('name'));
+  state.packs = (await getLive('packaging')).sort(byText('name'));
   const open = p.status === 'en_proceso';
   const editableGuide = ['en_proceso', 'elaborada', 'dispensada'].includes(p.status);
   const ws = p.weighings || [];
