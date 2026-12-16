@@ -69,20 +69,33 @@ ROUTES.temperaturas = (arg, extra) => {
   if (arg === 'incidencia') return viewTempIncident(extra, null);
   if (arg === 'nueva-incidencia') return viewTempIncident(null, extra);
   if (arg === 'puntos') return viewTempPoints();
-  // al cambiar de mes, la lista se abre (se ha pedido ver ese mes)
-  return viewTemperatures(arg === 'mes' && isMonthKey(extra) ? extra : monthKeyOf(todayIso()), arg === 'mes');
+  if (arg === 'dia') return viewTempDay(extra);
+  // al cambiar de mes se baja hasta el calendario (AFTER_RENDER)
+  return viewTemperatures(arg === 'mes' && isMonthKey(extra) ? extra : monthKeyOf(todayIso()));
 };
 ROUTES.registrotemp = () => viewTempRegister();
 
 // ------------------------------------------------------------------ pantalla principal
-function readingForm(point, last) {
-  const gap = last && last.date < todayIso() ? daysUntil(last.date) * -1 : 0;
-  return `<form class="form temp-form" data-form="tempReading" data-point="${esc(point.id)}" novalidate>
+/** «Miércoles, 10 de diciembre de 2026». */
+const longDay = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); const t = new Date(y, m - 1, d).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return t.charAt(0).toLocaleUpperCase('es') + t.slice(1); };
+/** «9 dic». */
+const shortDay = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }).replace('.', ''); };
+const dayGap = (from, to) => Math.round((Date.parse(`${to}T00:00:00`) - Date.parse(`${from}T00:00:00`)) / 864e5);
+
+/**
+ * Formulario de lectura para un día (hoy, en la pantalla principal; cualquier día pasado, en la del día, v0.3.48).
+ * La fecha se puede cambiar; si se guarda con otra, se abre el día de la lectura.
+ */
+function readingForm(point, prior, day = todayIso()) {
+  const today = todayIso();
+  const gap = prior ? dayGap(prior.date, day) : 0;
+  return `<form class="form temp-form" data-form="tempReading" data-point="${esc(point.id)}" data-day="${esc(day)}" novalidate>
     ${formMsg()}
-    ${gap > 1 ? `<p class="hint">Última lectura: ${fmtDay(last.date)} (hace ${gap} días). Anota la máxima y la mínima alcanzadas desde entonces.</p>` : ''}
+    ${gap > 1 ? `<p class="hint">Lectura anterior: ${fmtDay(prior.date)} (${day === today ? `hace ${gap} días` : `${gap} días antes`}). Anota la máxima y la mínima alcanzadas desde entonces.</p>` : ''}
+    ${day < today ? '<p class="hint">Lectura de un día pasado: anota la hora a la que se tomó.</p>' : ''}
     <div class="grid2">
-      ${field('Fecha', dateInput('date', todayIso(), `max="${todayIso()}"`))}
-      ${field('Hora', `<input type="time" name="time" value="${nowTime()}">`)}
+      ${field('Fecha', dateInput('date', day, `max="${today}"`))}
+      ${field('Hora', `<input type="time" name="time" value="${day === today ? nowTime() : ''}">`)}
     </div>
     <div class="grid3">
       ${field('Actual', `<div class="withunit"><input type="text" inputmode="decimal" autocomplete="off" name="actual" maxlength="6"><span>ºC</span></div>`)}
@@ -94,30 +107,63 @@ function readingForm(point, last) {
     <button class="btn block" type="submit">Registrar lectura</button>
   </form>`;
 }
-function readingLine(r, { link = true, withPoint = false } = {}) {
+function readingLine(r, { link = true, withPoint = false, withDate = true } = {}) {
   const out = outOfRange(r);
-  const body = `<div class="row-main"><strong>${withPoint ? `${esc(r.point_name)} · ` : ''}${fmtDay(r.date)} ${esc(r.time || '')}</strong><span class="sub"><span class="${out ? 'bad' : ''}">${esc(describeReading(r))}</span><span>${esc(r.by || '')}</span>${r.note ? `<span>${esc(r.note)}</span>` : ''}</span></div>${out ? `<span class="pill ${r.incident_uuid ? 'red' : 'amber'}">${r.incident_uuid ? 'Fuera de rango' : 'Sin incidencia'}</span>` : ''}`;
+  const when = withDate ? `${fmtDay(r.date)} ${esc(r.time || '')}` : esc(r.time || 'Sin hora');
+  const body = `<div class="row-main"><strong>${withPoint ? `${esc(r.point_name)} · ` : ''}${when}</strong><span class="sub"><span class="${out ? 'bad' : ''}">${esc(describeReading(r))}</span><span>${esc(r.by || '')}</span>${r.note ? `<span>${esc(r.note)}</span>` : ''}</span></div>${out ? `<span class="pill ${r.incident_uuid ? 'red' : 'amber'}">${r.incident_uuid ? 'Fuera de rango' : 'Sin incidencia'}</span>` : ''}`;
   return `<li>${link ? `<a class="row" href="#temperaturas--lectura--${esc(r.uuid)}">${body}</a>` : `<div class="row">${body}</div>`}</li>`;
 }
-async function viewTemperatures(key, openList = false) {
+/** Tarjeta de un punto de control para un día: sus lecturas (se tocan para corregirlas) y el formulario. */
+function pointDayCard(p, all, day) {
+  const today = todayIso();
+  const mine = all.filter((r) => r.point_id === p.id);
+  const those = mine.filter((r) => r.date === day);
+  const prior = mine.filter((r) => r.date < day).pop() || null;
+  const isToday = day === today;
+  const tone = those.length ? (those.some(outOfRange) ? 'red' : 'green') : isToday ? 'amber' : 'gray';
+  const label = those.length ? (those.some(outOfRange) ? 'Fuera de rango' : isToday ? 'Registrada hoy' : 'Registrada') : isToday ? 'Pendiente hoy' : 'Sin lectura';
+  return `<section class="temp-point"><div class="panel">
+    <div class="head-row"><h2 class="big">${esc(p.name)}</h2><span class="pill ${tone}">${label}</span></div>
+    <p class="hint">${fold(p.name) === fold(TEMP_KINDS[p.kind]) ? 'Rango' : `${esc(TEMP_KINDS[p.kind])} · rango`} ${esc(pointRange(p))}</p>
+    ${those.length ? `<ul class="list">${those.map((r) => readingLine(r, { withDate: false })).join('')}</ul>
+      <details class="more-reading"><summary>Añadir otra lectura</summary>${readingForm(p, prior, day)}</details>` : readingForm(p, prior, day)}
+  </div></section>`;
+}
+/** Cómo quedó un día en el calendario: fuera de rango, completo (todos los puntos), a medias o sin lecturas. */
+function dayTone(dayReadings, points) {
+  if (!dayReadings.length) return 'none';
+  if (dayReadings.some(outOfRange)) return 'out';
+  return points.every((p) => dayReadings.some((r) => r.point_id === p.id)) ? 'ok' : 'part';
+}
+const DAY_TONE_TEXT = { ok: 'completo', part: 'falta algún punto', out: 'fuera de rango', none: 'sin lecturas' };
+/** Calendario del mes (v0.3.48): cada día abre su pantalla para ver, corregir o añadir lecturas. */
+function tempCalendar(key, all, points) {
+  const today = todayIso();
+  const [y, m] = key.split('-').map(Number);
+  const blanks = (new Date(y, m - 1, 1).getDay() + 6) % 7;   // la semana empieza en lunes
+  const cells = [...Array(blanks)].map(() => '<span class="cal-day cal-blank" aria-hidden="true"></span>');
+  for (let d = 1; d <= daysInMonth(key); d += 1) {
+    const ymd = `${key}-${pad2(d)}`;
+    if (ymd > today) { cells.push(`<span class="cal-day cal-future" aria-hidden="true">${d}</span>`); continue; }
+    const tone = dayTone(all.filter((r) => r.date === ymd), points);
+    cells.push(`<a class="cal-day cal-${tone}${ymd === today ? ' cal-today' : ''}" href="#temperaturas--dia--${ymd}" aria-label="${esc(`${longDay(ymd)}: ${DAY_TONE_TEXT[tone]}`)}">${d}</a>`);
+  }
+  const next = shiftMonth(key, 1);
+  return `<div class="panel temp-cal" data-temp-cal>
+    <nav class="month-nav cal-nav"><a class="btn secondary small" href="#temperaturas--mes--${shiftMonth(key, -1)}" aria-label="Mes anterior">‹</a><strong>${esc(monthLabel(key).replace(/^./, (c) => c.toLocaleUpperCase('es')))}</strong>${next <= monthKeyOf(today) ? `<a class="btn secondary small" href="#temperaturas--mes--${next}" aria-label="Mes siguiente">›</a>` : '<span class="cal-nav-gap"></span>'}</nav>
+    <div class="cal-grid" role="list">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((w) => `<span class="cal-head" aria-hidden="true">${w}</span>`).join('')}${cells.join('')}</div>
+    <p class="cal-legend"><span><i class="cal-key cal-ok"></i>Completo</span><span><i class="cal-key cal-part"></i>Falta algún punto</span><span><i class="cal-key cal-out"></i>Fuera de rango</span></p>
+    <p class="hint">Toca un día para ver sus lecturas, corregirlas o añadir las que falten.</p>
+  </div>`;
+}
+async function viewTemperatures(key) {
   const s = await loadSettings();
   const all = (await getAll('temperature')).sort(byReading);
   const incidents = await getAll('temp_incident');
   const today = todayIso();
-  const cards = s.temp.points.map((p) => {
-    const mine = all.filter((r) => r.point_id === p.id);
-    const todays = mine.filter((r) => r.date === today);
-    const last = mine[mine.length - 1];
-    return `<section class="temp-point"><div class="panel">
-      <div class="head-row"><h2 class="big">${esc(p.name)}</h2><span class="pill ${todays.length ? (todays.some(outOfRange) ? 'red' : 'green') : 'amber'}">${todays.length ? (todays.some(outOfRange) ? 'Fuera de rango' : 'Registrada hoy') : 'Pendiente hoy'}</span></div>
-      <p class="hint">${fold(p.name) === fold(TEMP_KINDS[p.kind]) ? 'Rango' : `${esc(TEMP_KINDS[p.kind])} · rango`} ${esc(pointRange(p))}</p>
-      ${todays.length ? `<ul class="list">${todays.map((r) => readingLine(r)).join('')}</ul>
-        <details class="more-reading"><summary>Añadir otra lectura</summary>${readingForm(p, last)}</details>` : readingForm(p, last)}
-    </div></section>`;
-  }).join('');
+  const cards = s.temp.points.map((p) => pointDayCard(p, all, today)).join('');
   const open = incidents.filter((i) => i.status !== 'cerrada').sort(byNewest);
   const month = all.filter((r) => monthKeyOf(r.date) === key).reverse();
-  const next = shiftMonth(key, 1);
   return `${segmented(CONTROL_TABS, '#temperaturas')}<p class="hint intro">PN/L/PG/009/00: al menos una lectura al día de la temperatura actual, la máxima y la mínima. Los días no laborables se anotan la máxima y la mínima a primera hora del primer día hábil. Después de anotarlas, pon a cero los fiadores del termómetro.</p>
     <div class="temp-cards">${cards}</div>
     <section><h2>Incidencias</h2>
@@ -125,23 +171,51 @@ async function viewTemperatures(key, openList = false) {
         <p class="msg warn">No dispenses los productos afectados hasta que el farmacéutico compruebe que la desviación no afecta a su calidad, seguridad y eficacia.</p>` : '<p class="hint">No hay incidencias abiertas.</p>'}
       <p class="more"><a href="#temperaturas--incidencias">Todas las incidencias (${incidents.length})</a> · <a href="#temperaturas--nueva-incidencia--manual">Registrar una incidencia</a></p>
     </section>
-    <section><h2>Registro</h2>
+    <section class="temp-register"><h2>Registro</h2>
+      ${tempCalendar(key, all, s.temp.points)}
       ${historyBox({
         title: `Lecturas de ${monthLabel(key)}`,
         summary: month.length ? `${month.length} ${month.length === 1 ? 'lectura' : 'lecturas'}${month.some(outOfRange) ? ` · ${month.filter(outOfRange).length} fuera de rango` : ''}` : 'Sin lecturas',
-        open: openList, attrs: 'data-history="temperaturas"',
-        body: `<nav class="month-nav"><a class="btn secondary small" href="#temperaturas--mes--${shiftMonth(key, -1)}">‹ Anterior</a>${next <= monthKeyOf(today) ? `<a class="btn secondary small" href="#temperaturas--mes--${next}">Siguiente ›</a>` : ''}</nav>
-        ${month.length ? `<ul class="list">${month.map((r) => readingLine(r, { withPoint: true })).join('')}</ul>` : '<p class="hint">Sin lecturas este mes.</p>'}`,
+        attrs: 'data-history="temperaturas"',
+        body: month.length ? `<ul class="list">${month.map((r) => readingLine(r, { withPoint: true })).join('')}</ul>` : '<p class="hint">Sin lecturas este mes.</p>',
       })}
       <p><a class="btn block secondary" href="#registrotemp">${ICON.doc}Registro mensual en PDF</a></p>
     </section>
     <p class="more"><a href="#temperaturas--puntos">Puntos de control y rangos</a></p>`;
+}
+// Al cambiar de mes, se baja hasta el calendario.
+AFTER_RENDER.push(() => {
+  if (!String(location.hash).startsWith('#temperaturas--mes--')) return;
+  const cal = $('[data-temp-cal]');
+  if (cal) cal.scrollIntoView({ block: 'start' });
+});
+
+// ------------------------------------------------------------------ un día (v0.3.48)
+/** Lecturas de un día cualquiera: se ven, se corrigen (tocándolas) y se añaden las que falten. */
+async function viewTempDay(day) {
+  const today = todayIso();
+  if (!isDay(day)) return empty('Fecha no válida.', '');
+  state.parent = monthKeyOf(day) === monthKeyOf(today) ? '#temperaturas' : `#temperaturas--mes--${monthKeyOf(day)}`;
+  if (day > today) return `${empty('Ese día aún no ha llegado.', 'Las lecturas se anotan el día en que se toman.')}<p><a class="btn block secondary" href="#temperaturas--dia--${today}">Ir a hoy</a></p>`;
+  const s = await loadSettings();
+  const all = (await getAll('temperature')).sort(byReading);
+  const dayReadings = all.filter((r) => r.date === day);
+  const ids = new Set(s.temp.points.map((p) => p.id));
+  const orphans = dayReadings.filter((r) => !ids.has(r.point_id));   // de puntos que ya no están configurados
+  const prev = addDays(day, -1);
+  const next = addDays(day, 1);
+  return `<nav class="month-nav day-nav"><a class="btn secondary small" href="#temperaturas--dia--${prev}">‹ ${esc(shortDay(prev))}</a>${next <= today ? `<a class="btn secondary small" href="#temperaturas--dia--${next}">${esc(shortDay(next))} ›</a>` : '<span></span>'}</nav>
+    <h2 class="big day-title">${esc(longDay(day))}${day === today ? ' <span class="pill green">Hoy</span>' : ''}</h2>
+    <div class="temp-cards">${s.temp.points.map((p) => pointDayCard(p, all, day)).join('')}</div>
+    ${orphans.length ? `<section><h2>Otros puntos</h2><ul class="list">${orphans.map((r) => readingLine(r, { withPoint: true, withDate: false })).join('')}</ul></section>` : ''}
+    <p class="hint">Para corregir una lectura, tócala. Las correcciones quedan en el registro de actividad con los valores anteriores.</p>`;
 }
 
 // ------------------------------------------------------------------ una lectura
 async function viewTempReading(id) {
   const r = await getOne('temperature', id);
   if (!r) return empty('Esta lectura no existe.', '');
+  if (isDay(r.date)) state.parent = `#temperaturas--dia--${r.date}`;
   const s = await loadSettings();
   const points = s.temp.points.some((p) => p.id === r.point_id) ? s.temp.points : [...s.temp.points, { id: r.point_id, name: r.point_name }];
   const inc = r.incident_uuid ? await getOne('temp_incident', r.incident_uuid) : null;
@@ -602,9 +676,11 @@ Object.assign(FORMS, {
       });
       if (go) { location.hash = `#temperaturas--nueva-incidencia--${rec.uuid}`; return; }
     } else {
-      toast(prev ? 'Lectura corregida.' : 'Lectura registrada. Pon a cero los fiadores del termómetro.');
+      toast(prev ? 'Lectura corregida.' : rec.date === todayIso() ? 'Lectura registrada. Pon a cero los fiadores del termómetro.' : `Lectura del ${fmtDay(rec.date)} registrada.`);
     }
-    if (prev) location.hash = '#temperaturas'; else await route();
+    // Corrección: vuelve al día de la lectura. Lectura nueva con otra fecha que la del formulario: abre ese día.
+    if (prev || (form.dataset.day && rec.date !== form.dataset.day)) location.hash = `#temperaturas--dia--${rec.date}`;
+    else await route();
   },
 
   async tempIncident(form, submitter) {
