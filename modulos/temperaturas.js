@@ -384,6 +384,7 @@ async function viewTempRegister() {
         ${checkbox('local_table', 'Tabla de temperatura actual, máxima y mínima (anexo II b)', true)}
       </fieldset>` : ''}
       ${checkbox('incidents', 'Incidencias del mes (anexo IV)', true)}
+      ${docSignerField()}
       <button class="btn block" type="submit">Generar el registro</button>
     </form>
     <div id="sheetOut"></div>`;
@@ -438,7 +439,7 @@ function tempParagraph(sh, t, { x = 0, size = 8.6, bold = false, color, gap = 1.
 }
 
 /** Anexo II a) (local) o anexo III (nevera): rejilla de un mes con la lectura de cada día. */
-function drawTempGrid(sh, point, key, readings) {
+function drawTempGrid(sh, point, key, readings, { reserve = 0 } = {}) {
   const local = point.kind === 'local';
   sh.heading(local ? 'ANEXO II a)' : 'ANEXO III', annexTitle(point));
   tempMonthBar(sh, local ? [0.35, 0.477, 0.672, 0.764] : [0.236, 0.372, 0.552, 0.734], key);
@@ -470,7 +471,7 @@ function drawTempGrid(sh, point, key, readings) {
   });
   tempHeadCell(R, X(cols.firma[0]), top, W(cols.firma), hh, '', { lines: local ? ['Firma y', 'fecha'] : ['Firma y fecha'] });
   // filas de los días
-  const legendRoom = 30;
+  const legendRoom = 30 + reserve;   // reserve: sitio para el recuadro de firma en la última hoja
   const bodyTop = top - hh;
   const rh = Math.min(16.3, (bodyTop - R.bottom - legendRoom) / 31);
   const n = daysInMonth(key);
@@ -503,8 +504,12 @@ function drawTempGrid(sh, point, key, readings) {
       page.drawLine({ start: { x: ax - k, y: yMid - k }, end: { x: ax + k, y: yMid + k }, thickness: 1.2, color });
       page.drawLine({ start: { x: ax - k, y: yMid + k }, end: { x: ax + k, y: yMid - k }, thickness: 1.2, color });
     }
-    const sign = local ? `${initials(r.by)} ${r.date.slice(8, 10)}/${r.date.slice(5, 7)}` : `${r.by || ''}, ${fmtDay(r.date)}`;
-    tempText(R, sign, X(cols.firma[0]) + 3, yMid - 2.4, { size: local ? 5.8 : 6.8 });
+    // en la nevera, el nombre sin el nº de colegiado y, si aún no cabe, en letra más pequeña
+    const sign = local ? `${initials(r.by)} ${r.date.slice(8, 10)}/${r.date.slice(5, 7)}` : `${str(r.by).replace(/\s*\(n[ºo°]\s*col\.?[^)]*\)\s*$/i, '')}, ${fmtDay(r.date)}`;
+    const room = W(cols.firma) - 6;
+    let size = local ? 5.8 : 6.8;
+    while (size > 4.6 && R.font.widthOfTextAtSize(R.clean(sign), size) > room) size -= 0.2;
+    tempText(R, sign, X(cols.firma[0]) + 3, yMid - 2.4, { size });
   }
   const bottomY = bodyTop - 31 * rh;
   // líneas verticales de las columnas
@@ -621,18 +626,23 @@ function drawTempIncident(sh, inc) {
 async function tempSheet(s, subject, draftMissing = []) {
   return createFnSheet({ code: s.fn.temp_code, related: s.fn.temp_related, procTitle: FN_TEMP_TITLE, pharmacy: s.pharmacy, subject, draftMissing });
 }
-async function buildTempRegisterPdf({ key, points, readings, incidents, graph, table, s }) {
+async function buildTempRegisterPdf({ key, points, readings, incidents, graph, table, s, signer = '' }) {
   const sh = await tempSheet(s, `Registro de temperaturas · ${monthLabel(key)}`);
-  let first = true;
-  const page = () => { if (!first) sh.newPage(); first = false; };
+  // Hojas en orden; la última rejilla deja sitio al recuadro de firma para que no quede solo en otra página.
+  const steps = [];
   for (const p of points) {
     const mine = readings.filter((r) => r.point_id === p.id);
     if (p.kind === 'local') {
-      if (graph) { page(); drawTempGrid(sh, p, key, mine); }
-      if (table || !graph) { page(); drawTempTable(sh, p, key, mine); }
-    } else { page(); drawTempGrid(sh, p, key, mine); }
+      if (graph) steps.push({ grid: true, draw: (o) => drawTempGrid(sh, p, key, mine, o) });
+      if (table || !graph) steps.push({ draw: () => drawTempTable(sh, p, key, mine) });
+    } else steps.push({ grid: true, draw: (o) => drawTempGrid(sh, p, key, mine, o) });
   }
-  for (const inc of incidents) { page(); drawTempIncident(sh, inc); }
+  incidents.forEach((inc) => steps.push({ draw: () => drawTempIncident(sh, inc) }));
+  steps.forEach((st, i) => {
+    if (i) sh.newPage();
+    st.draw(st.grid && i === steps.length - 1 ? { reserve: 96 } : {});
+  });
+  sh.signature({ signer, title: 'Revisado y firmado por el farmacéutico' });
   return sh.finish();
 }
 
@@ -755,7 +765,7 @@ Object.assign(FORMS, {
     const readings = (await getAll('temperature')).filter((r) => monthKeyOf(r.date) === key && ids.includes(r.point_id));
     const incidents = withIncidents ? (await getAll('temp_incident')).filter((i) => monthKeyOf(i.detected_date) === key).sort((a, b) => a.number - b.number) : [];
     if (!points.length && !incidents.length) throw new InputError(`No hay incidencias en ${monthLabel(key)}. Elige algún punto de control.`);
-    const blob = await buildTempRegisterPdf({ key, points, readings, incidents, graph, table, s });
+    const blob = await buildTempRegisterPdf({ key, points, readings, incidents, graph, table, s, signer: readDocSigner(form) });
     await logOnly('registro_temp_generado', `${monthLabel(key)}: ${readings.length} ${readings.length === 1 ? 'lectura' : 'lecturas'}${incidents.length ? `, ${incidents.length} ${incidents.length === 1 ? 'incidencia' : 'incidencias'}` : ''}`);
     await showSheet(blob, `registro-temperaturas-${key}.pdf`, 'Registro listo');
   },

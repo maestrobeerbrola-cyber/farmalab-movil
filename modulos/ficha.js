@@ -8,6 +8,24 @@ ROUTES.ficha = (arg) => viewRecordSheet(arg);
 ROUTES.fichamp = (arg) => viewMaterialSheet(arg);
 ROUTES.fichaenv = (arg) => viewPackagingSheet(arg);
 
+/**
+ * Quién firma el documento (v0.3.49): su nombre y nº de colegiado salen en el recuadro de firma.
+ * «En blanco» deja el recuadro para escribirlo a mano.
+ */
+const SIGN_BLANK = '__blanco';
+function docSignerField(current) {
+  const list = signers();
+  const cur = current === undefined || current === null ? str(state.profile && state.profile.name) : str(current);
+  const opts = [
+    ...list.map((sg) => `<option value="${esc(sg)}"${sg === cur ? ' selected' : ''}>${esc(sg)}</option>`),
+    ...(cur && !list.includes(cur) ? [`<option value="${esc(cur)}" selected>${esc(cur)}</option>`] : []),
+    `<option value="${SIGN_BLANK}"${cur ? '' : ' selected'}>En blanco (se escribe a mano)</option>`,
+  ];
+  return field('Farmacéutico que firma', `<select name="sign_by">${opts.join('')}</select>`,
+    'Sale en el recuadro de firma, al final del documento, con su nº de colegiado. Se firma a mano en el papel o con el certificado digital en el PDF.');
+}
+const readDocSigner = (form) => { const v = str(form.elements.sign_by && form.elements.sign_by.value); return v === SIGN_BLANK ? '' : v.slice(0, 200); };
+
 async function viewRecordSheet(id) {
   const p = await getOne('production', id);
   if (!p) return empty('Este registro no existe.', '');
@@ -36,6 +54,7 @@ async function viewRecordSheet(id) {
         ${field('Paciente', text('patient', 'maxlength="120" autocomplete="off"'))}
         <p class="hint">El RD 175/2001 pide en la guía el prescriptor y el paciente. Solo se usan para este PDF: no se guardan en la app ni en las copias. Si los dejas vacíos, salen en blanco para escribirlos a mano.</p>
       </div></section>
+      ${docSignerField(['aceptada', 'rechazada'].includes(p.decision) && p.decision_by ? p.decision_by : undefined)}
       <button class="btn block" type="submit">${missing.length ? 'Generar borrador de la ficha' : 'Generar ficha de registro'}</button>
     </form>
     <div id="sheetOut"></div>`;
@@ -153,13 +172,13 @@ async function buildRecordSheetPdf(p, d, s, draftMissing) {
   sh.observations(d.notes || '', { minH: 22 });
   const decided = ['aceptada', 'rechazada'].includes(p.decision);
   sh.form([
-    { h: 15, cells: [L(0, 0.5, 'Decisión de aceptación o rechazo:'), L(0.5, 0.68, 'Fecha:'), L(0.68, 1, 'Firma del farmacéutico responsable:')] },
-    { h: 36, cells: [
-      { from: 0, to: 0.5, value: p.decision === 'aceptada' ? 'Aceptado' : p.decision === 'rechazada' ? 'Rechazado' : '' },
-      { from: 0.5, to: 0.68, value: decided ? fmtDay(p.decision_date) : '' },
-      { from: 0.68, to: 1, value: decided ? (p.decision_by || s.pharmacy.pharmacist || '') : '' },
+    { h: 15, cells: [L(0, 0.68, 'Decisión de aceptación o rechazo:'), L(0.68, 1, 'Fecha:')] },
+    { h: 24, cells: [
+      { from: 0, to: 0.68, value: p.decision === 'aceptada' ? 'Aceptado' : p.decision === 'rechazada' ? 'Rechazado' : '' },
+      { from: 0.68, to: 1, value: decided ? fmtDay(p.decision_date) : '' },
     ] },
-  ], { gap: 4, keep: true });
+  ], { gap: 6, keep: true });
+  sh.signature({ signer: d.signer, title: 'Firma del farmacéutico responsable' });
   return sh.finish();
 }
 
@@ -183,7 +202,7 @@ const FN_MP_TITLE = 'Recepción, control de conformidad\ny almacenamiento de mat
  */
 const FN_COLORS = { navy: [27, 53, 93], lilac: [203, 203, 216], mes: [155, 156, 179], crimson: [194, 7, 52], text: [60, 60, 59], grey: [103, 103, 102] };
 async function createFnSheet({ code, related, procTitle, pharmacy, subject, draftMissing = [] }) {
-  const { PDFDocument, StandardFonts, rgb } = await loadPdfLib();
+  const { PDFDocument, StandardFonts, rgb, PDFString } = await loadPdfLib();
   const doc = await PDFDocument.create();
   doc.setTitle(subject);
   doc.setSubject(`${procTitle.replace(/\n/g, ' ')} (${code})`);
@@ -456,7 +475,56 @@ async function createFnSheet({ code, related, procTitle, pharmacy, subject, draf
     y = top - mm(4);
   };
 
+  /**
+   * Recuadro de firma del farmacéutico (v0.3.49): nombre, nº de colegiado y fecha a la izquierda y, a la derecha,
+   * el espacio para firmar a mano o con certificado digital. Ese espacio lleva un campo de firma vacío del PDF:
+   * Adobe Acrobat Reader lo ofrece para firmar con el certificado; en AutoFirma se dibuja la firma visible encima.
+   */
+  const sigFields = [];
+  const signature = ({ signer = '', title = 'Firma del farmacéutico' } = {}) => {
+    const barH = 15; const bodyH = 64;
+    if (!room(barH + bodyH + 12)) newPage();
+    const top = y - 4;
+    const lw = CW * 0.42; const half = lw / 2; const rx = M + lw; const rw = CW - lw;
+    const m = /^(.*?)\s*\(n[ºo°]\s*col\.?\s*([^)]*)\)\s*$/i.exec(str(signer));
+    const name = m ? m[1] : str(signer);
+    const col = m ? m[2] : '';
+    cell(M, top, CW, barH, { label: title });
+    let t = top - barH;
+    cell(M, t, lw, 13, { label: 'Nombre y apellidos', sub: true });
+    cell(M, t - 13, lw, 22, { value: name });
+    cell(M, t - 35, half, 13, { label: 'Nº de colegiado', sub: true });
+    cell(M + half, t - 35, half, 13, { label: 'Fecha', sub: true });
+    cell(M, t - 48, half, 16, { value: col });
+    cell(M + half, t - 48, half, 16, { value: '' });
+    // espacio para la firma
+    page.drawRectangle({ x: rx, y: t - bodyH, width: rw, height: bodyH, color: C.white, borderColor: C.navy, borderWidth: 0.8 });
+    const cap = clean('Firma manuscrita o con certificado digital');
+    page.drawText(cap, { x: rx + rw - PAD - font.widthOfTextAtSize(cap, 6.2), y: t - bodyH + 4, size: 6.2, font, color: C.grey });
+    page.drawRectangle({ x: M, y: t - bodyH, width: CW, height: top - t + bodyH, borderColor: C.navy, borderWidth: 0.9 });
+    sigFields.push({ pg: page, x: rx + 1.5, y: t - bodyH + 1.5, w: rw - 3, h: bodyH - 3 });
+    y = t - bodyH - mm(4);
+  };
+  /** Campos de firma vacíos (/FT /Sig) sobre cada recuadro, para firmar con certificado en el lector de PDF. */
+  const addSignatureFields = () => {
+    if (!sigFields.length) return;
+    const acro = doc.getForm().acroForm;
+    sigFields.forEach((f, i) => {
+      const widget = doc.context.obj({
+        Type: 'Annot', Subtype: 'Widget', FT: 'Sig', F: 4,
+        T: PDFString.of(i ? `Firma_farmaceutico_${i + 1}` : 'Firma_farmaceutico'),
+        TU: PDFString.of('Firma del farmacéutico'),
+        Rect: [f.x, f.y, f.x + f.w, f.y + f.h],
+        P: f.pg.ref,
+      });
+      const ref = doc.context.register(widget);
+      f.pg.node.addAnnot(ref);
+      acro.addField(ref);
+    });
+  };
+
   const finish = async () => {
+    addSignatureFields();
     const stamp = new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     slots.forEach(({ pg, cx, y: py }, i) => {
       const t = `Página ${i + 1} de ${pages.length}`;
@@ -469,7 +537,7 @@ async function createFnSheet({ code, related, procTitle, pharmacy, subject, draf
   newPage();
   /** Acceso al dibujo para los registros con rejilla propia (temperaturas): página actual, fuentes, colores y medidas. */
   const raw = () => ({ page, font, bold, C, M, CW, W, H, PAD, LBL, VAL, clean, wrap, cell, mm, bottom: M + FOOT });
-  return { mm, heading, draft, form, formHeight, observations, specs, section, block, table, newPage, room: (h) => room(h), finish, raw, at: () => y, moveTo: (v) => { y = v; } };
+  return { mm, heading, draft, form, formHeight, observations, specs, section, block, table, signature, newPage, room: (h) => room(h), finish, raw, at: () => y, moveTo: (v) => { y = v; } };
 }
 
 const MP_DECISION = { aceptado: 'Aceptada', rechazado: 'Rechazada', bloqueado: 'Bloqueada', cuarentena: 'Pendiente (cuarentena)' };
@@ -588,6 +656,7 @@ async function viewMaterialSheet(id) {
       : '<p class="msg ok">El registro del lote está completo.</p>'}
     <form class="form" data-form="materialSheet" data-id="${esc(m.uuid)}" novalidate>
       ${formMsg()}
+      ${docSignerField(['aceptado', 'rechazado'].includes(m.status) && m.decision_by ? m.decision_by : undefined)}
       <button class="btn block" type="submit">${missing.length ? 'Generar borrador' : 'Generar registro y especificaciones'}</button>
     </form>
     <p class="more"><a href="#registromp">Registro de todos los lotes (anexo II)</a></p>
@@ -595,18 +664,19 @@ async function viewMaterialSheet(id) {
 }
 
 /** Lote: anexo II (su línea del registro y observaciones) y anexo III (especificaciones). */
-async function buildMaterialSheetPdf(m, s, bulletins, draftMissing) {
+async function buildMaterialSheetPdf(m, s, bulletins, draftMissing, signer = '') {
   const sh = await createFnSheet({
     code: s.fn.mp_code, related: s.fn.mp_related, procTitle: FN_MP_TITLE, pharmacy: s.pharmacy,
     subject: `Registro y especificaciones · ${m.name} · lote ${m.lot}`, draftMissing,
   });
   await drawMpRegister(sh, [m], () => bulletins);
+  sh.signature({ signer });   // firma el registro del lote (anexo II); el anexo III sigue en otra página
   sh.newPage();
   drawMpSpecs(sh, m);
   return sh.finish();
 }
 /** Registro de materias primas de un periodo: anexo II con todos los lotes. */
-async function buildMpRegisterPdf(lots, s, period) {
+async function buildMpRegisterPdf(lots, s, period, signer = '') {
   const sh = await createFnSheet({
     code: s.fn.mp_code, related: s.fn.mp_related, procTitle: FN_MP_TITLE, pharmacy: s.pharmacy,
     subject: `Registro de materias primas · ${period}`,
@@ -614,6 +684,7 @@ async function buildMpRegisterPdf(lots, s, period) {
   const docs = await getAll(FILE_STORE);
   const bulletinsOf = (m) => docs.filter((f) => f.owner_uuid === m.uuid && f.kind === 'boletin').map((f) => f.name);
   await drawMpRegister(sh, lots, bulletinsOf);
+  sh.signature({ signer });
   return sh.finish();
 }
 
@@ -641,6 +712,7 @@ async function viewRegister(kind) {
     <form class="form" data-form="registerPdf" data-kind="${kind}" novalidate>
       ${formMsg()}
       ${field(R.label, `<select name="period">${options([...years, 'todos'], current, { todos: 'Todos los años' })}</select>`)}
+      ${docSignerField()}
       <button class="btn block" type="submit">Generar el registro</button>
     </form>
     <div id="sheetOut"></div>`;
@@ -730,6 +802,7 @@ async function viewPackagingSheet(id) {
       : '<p class="msg ok">El registro del material está completo.</p>'}
     <form class="form" data-form="packagingSheet" data-id="${esc(p.uuid)}" novalidate>
       ${formMsg()}
+      ${docSignerField(['aceptado', 'rechazado'].includes(p.status) && p.decision_by ? p.decision_by : undefined)}
       <button class="btn block" type="submit">${missing.length ? 'Generar borrador del registro' : 'Generar registro'}</button>
     </form>
     <p class="more"><a href="#registroac">Registro de todo el material (anexo II)</a></p>
@@ -739,15 +812,17 @@ async function packSheet(s, draftMissing, subject) {
   return createFnSheet({ code: s.fn.pack_code, related: s.fn.pack_related, procTitle: FN_PACK_TITLE, pharmacy: s.pharmacy, subject, draftMissing });
 }
 /** Anexo II del PN/L/PG/006/00 de un material. */
-async function buildPackagingSheetPdf(p, s, used, draftMissing) {
+async function buildPackagingSheetPdf(p, s, used, draftMissing, signer = '') {
   const sh = await packSheet(s, draftMissing, `Registro de material de acondicionamiento · ${p.name}${p.lot ? ` · lote ${p.lot}` : ''}`);
   drawRegisterCards(sh, [p], { annex: 'ANEXO II', title: 'Registro de material de acondicionamiento', rowsOf: packCardRows, obsOf: (x) => packObservation(x, used) });
+  sh.signature({ signer });
   return sh.finish();
 }
-async function buildPackRegisterPdf(list, s, period) {
+async function buildPackRegisterPdf(list, s, period, signer = '') {
   const sh = await packSheet(s, [], `Registro de material de acondicionamiento · ${period}`);
   const usage = await packUsage();
   drawRegisterCards(sh, list, { annex: 'ANEXO II', title: 'Registro de material de acondicionamiento', rowsOf: packCardRows, obsOf: (x) => packObservation(x, usage.get(x.uuid) || []) });
+  sh.signature({ signer });
   return sh.finish();
 }
 
@@ -757,7 +832,7 @@ async function showSheet(blob, name, heading) {
   const out = $('#sheetOut');
   out.innerHTML = `<section><h2>${esc(heading)}</h2>
     <div class="actions"><button class="btn" data-act="downloadLabel">Descargar PDF</button>${canShare ? '<button class="btn secondary" data-act="shareLabel">Compartir o imprimir</button>' : ''}</div>
-    <p class="hint">A4 vertical. Imprímela al 100 %, fírmala y archívala.</p>
+    <p class="hint">A4 vertical. Al final lleva el recuadro de firma del farmacéutico. A mano: imprímelo al 100 %, fírmalo y archívalo. Con certificado digital: descarga el PDF y fírmalo en Adobe Acrobat Reader (toca el recuadro) o en AutoFirma (marca «firma visible» y dibuja la firma sobre el recuadro).</p>
     <div id="docview" class="docview spaced"><p class="hint">Preparando la vista previa...</p></div></section>`;
   renderDocument($('#docview'));
   out.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -769,7 +844,7 @@ Object.assign(FORMS, {
     if (!p) throw new InputError('Este material ya no existe.');
     const s = await loadSettings();
     const missing = packagingSheetMissing(p);
-    const blob = await buildPackagingSheetPdf(p, s, (await packUsage()).get(p.uuid) || [], missing);
+    const blob = await buildPackagingSheetPdf(p, s, (await packUsage()).get(p.uuid) || [], missing, readDocSigner(form));
     const slug = String(p.internal_no || p.lot || p.name).replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60);
     await logOnly('ficha_env_generada', `${p.name}${p.lot ? ` / ${p.lot}` : ''}${missing.length ? ' (borrador)' : ''}`);
     await showSheet(blob, `registro-acondicionamiento-${slug}.pdf`, missing.length ? 'Borrador listo' : 'Registro listo');
@@ -781,7 +856,7 @@ Object.assign(FORMS, {
     const s = await loadSettings();
     const missing = materialSheetMissing(m);
     const bulletins = (await docsOf(m.uuid)).filter((f) => f.kind === 'boletin').map((f) => f.name);
-    const blob = await buildMaterialSheetPdf(m, s, bulletins, missing);
+    const blob = await buildMaterialSheetPdf(m, s, bulletins, missing, readDocSigner(form));
     const slug = String(m.internal_no || m.lot).replace(/[^A-Za-z0-9._-]+/g, '-');
     await logOnly('ficha_mp_generada', `${m.name} / ${m.lot}${missing.length ? ' (borrador)' : ''}`);
     await showSheet(blob, `registro-mp-${slug}.pdf`, missing.length ? 'Borrador listo' : 'Registro listo');
@@ -798,7 +873,8 @@ Object.assign(FORMS, {
       .sort((a, b) => String(a.received_date || a.created_at).localeCompare(String(b.received_date || b.created_at)) || String(a.internal_no || '').localeCompare(String(b.internal_no || ''), 'es', { numeric: true }));
     if (!items.length) throw new InputError(kind === 'mp' ? 'No hay lotes recibidos en ese periodo.' : 'No hay material recibido en ese periodo.');
     const label = period === 'todos' ? 'todos los años' : period;
-    const blob = kind === 'mp' ? await buildMpRegisterPdf(items, s, label) : await buildPackRegisterPdf(items, s, label);
+    const signer = readDocSigner(form);
+    const blob = kind === 'mp' ? await buildMpRegisterPdf(items, s, label, signer) : await buildPackRegisterPdf(items, s, label, signer);
     await logOnly(kind === 'mp' ? 'registro_mp_generado' : 'registro_ac_generado', `${label}: ${items.length} ${kind === 'mp' ? (items.length === 1 ? 'lote' : 'lotes') : (items.length === 1 ? 'material' : 'materiales')}`);
     await showSheet(blob, `${kind === 'mp' ? 'registro-materias-primas' : 'registro-acondicionamiento'}-${period}.pdf`, 'Registro listo');
   },
@@ -810,7 +886,7 @@ Object.assign(FORMS, {
     const f = formData(form);
     const extra = { prescriber: str(f.prescriber).slice(0, 120), collegiate: str(f.collegiate).slice(0, 30), patient: str(f.patient).slice(0, 120) };
     const missing = pendingItems(p);
-    const data = await recordSheetData(p, extra);
+    const data = { ...(await recordSheetData(p, extra)), signer: readDocSigner(form) };
     const blob = await buildRecordSheetPdf(p, data, s, missing);
     await logOnly('ficha_generada', `${p.lot} ${p.formula_name}${missing.length ? ' (borrador)' : ''}`);
     await showSheet(blob, `ficha-registro-${p.lot}.pdf`, missing.length ? 'Borrador listo' : 'Ficha lista');

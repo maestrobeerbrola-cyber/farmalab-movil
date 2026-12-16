@@ -359,13 +359,14 @@ async function viewBalanceRegister() {
       </fieldset>` : ''}
       ${checkbox('listing', 'Listado de balanzas (anexo II)', true)}
       ${checkbox('log', 'Registro de calibraciones', true)}
+      ${docSignerField()}
       <button class="btn block" type="submit">Generar el registro</button>
     </form>
     <div id="sheetOut"></div>`;
 }
 /** Filas en blanco al final, para seguir anotando a mano en la hoja impresa. */
 const padRows = (rows, cols, min) => [...rows, ...Array.from({ length: Math.max(0, min - rows.length) }, () => Array(cols).fill(''))];
-async function buildBalanceRegisterPdf({ year, balances, checks, listing, log, s }) {
+async function buildBalanceRegisterPdf({ year, balances, checks, listing, log, s, signer = '' }) {
   const sh = await createFnSheet({ code: s.fn.bal_code, related: s.fn.bal_related, procTitle: FN_BAL_TITLE, pharmacy: s.pharmacy, subject: `Registro de balanzas · ${year}` });
   if (listing) {
     sh.heading('ANEXO II', 'Listado de balanzas');
@@ -401,6 +402,7 @@ async function buildBalanceRegisterPdf({ year, balances, checks, listing, log, s
       ], padRows(rows, 7, rows.length < 14 ? 14 : rows.length + 4), { note: 'Comprobaciones previas: N nivelada · L plato limpio y vacío · C encendida 30 min · A sin corrientes de aire ni vibraciones' });
     });
   }
+  sh.signature({ signer, title: 'Revisado y firmado por el farmacéutico' });
   return sh.finish();
 }
 
@@ -524,7 +526,7 @@ Object.assign(FORMS, {
     if (!listing && !log) throw new InputError('Elige el listado, el registro de calibraciones o los dos.');
     const checks = await getAll('balance_check');
     const n = checks.filter((c) => ids.includes(c.balance_uuid) && c.date.slice(0, 4) === year).length;
-    const blob = await buildBalanceRegisterPdf({ year, balances, checks, listing, log, s });
+    const blob = await buildBalanceRegisterPdf({ year, balances, checks, listing, log, s, signer: readDocSigner(form) });
     await logOnly('registro_balanzas_generado', `${year}: ${balances.length} ${balances.length === 1 ? 'balanza' : 'balanzas'}, ${n} ${n === 1 ? 'calibración' : 'calibraciones'}`);
     await showSheet(blob, `registro-balanzas-${year}.pdf`, 'Registro listo');
   },

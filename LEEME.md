@@ -1,4 +1,4 @@
-# FARMA·LAB móvil v0.3.48 (prototipo)
+# FARMA·LAB móvil v0.3.49 (prototipo)
 
 App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexión. Los datos se guardan **en el propio dispositivo** y, si se configura, se sincronizan entre el móvil y el PC a través de Google Drive.
 
@@ -14,6 +14,13 @@ App que se instala desde Chrome o Edge (Android y Windows) y funciona sin conexi
 - **Temperaturas** (PN/L/PG/009/00): lectura diaria del local y la nevera, incidencias y registro mensual en PDF.
 - **Documentos**: PNT y bibliografía con su PDF, Word o foto, que se consultan dentro de la app, también sin conexión.
 - Registro de actividad, bloqueo con PIN, exportar e importar copias.
+
+## Novedades de la v0.3.49
+- **Recuadro de firma del farmacéutico** al final de los documentos que la necesitan: ficha 2 de cada elaboración, registro de cada lote de materia prima (tras el anexo II) y de material de acondicionamiento, registros anuales de los dos almacenes, registro mensual de temperaturas y registro de balanzas. Lleva el nombre y los apellidos, el nº de colegiado, la fecha (en blanco) y el espacio para la firma.
+- **Firmar a mano o con certificado digital.** A mano: se imprime y se firma en el recuadro. Con certificado: el recuadro es un campo de firma del PDF, así que Adobe Acrobat Reader lo ofrece al tocarlo para firmar con el certificado instalado; en AutoFirma se marca «firma visible» y se dibuja sobre el recuadro.
+- En cada pantalla de generación, **«Farmacéutico que firma»**: por defecto, quien decidió (fichas de lote y ficha 2) o quien ha entrado (registros); «En blanco» deja el nombre para escribirlo a mano.
+- Ficha 2: la fila de decisión queda con la decisión y la fecha; la firma va en el recuadro.
+- Temperaturas: la última hoja deja sitio al recuadro, para que no quede solo en una página más. En la rejilla de la nevera, la firma de cada lectura se escribe sin el nº de colegiado y se ajusta a su columna.
 
 ## Novedades de la v0.3.48
 - **Temperaturas de cualquier día.** En Controles → Temperaturas, el apartado «Registro» muestra el calendario del mes (con ‹ › para cambiar de mes): en verde los días con todos los puntos anotados, en ámbar los que les falta alguno y en rojo los que tienen algo fuera de rango. Al tocar un día se abre su pantalla, con las lecturas de cada punto (se tocan para corregirlas) y el formulario para añadir las que falten, con la fecha de ese día y la hora por rellenar. Se pasa al día anterior o al siguiente con los botones de arriba; los días que aún no han llegado no admiten lecturas.
